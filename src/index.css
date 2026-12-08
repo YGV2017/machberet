@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+}
+
+.bidi-auto {
+  unicode-bidi: plaintext;
+}
+
+@layer components {
+  .bilingual-preview {
+    @apply space-y-3 break-words leading-relaxed text-slate-900;
+  }
+
+  .bilingual-preview :is(h1, h2, h3, h4, h5, h6) {
+    @apply font-semibold;
+  }
+
+  .bilingual-preview h1 { @apply text-xl; }
+  .bilingual-preview h2 { @apply text-lg; }
+  .bilingual-preview ul { @apply list-disc ps-6; }
+  .bilingual-preview ol { @apply list-decimal ps-6; }
+  .bilingual-preview blockquote { @apply border-s-2 border-slate-300 ps-3; }
+  .bilingual-preview :is(th, td) { @apply border border-slate-300 px-2 py-1 text-start; }
+  .bilingual-preview pre { @apply overflow-auto rounded bg-slate-100 p-3; direction: ltr; }
+  .bilingual-preview img { @apply h-auto max-w-full rounded-md; }
+}

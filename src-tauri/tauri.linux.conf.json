@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": {
+      "../src/assets/licenses/Tauri-GStreamer-MIT.txt": "licenses/Tauri-GStreamer-MIT.txt"
+    }
+  }
+}

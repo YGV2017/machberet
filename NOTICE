@@ -1,0 +1,14 @@
+Machberet
+
+Machberet's own source code is licensed under the Apache License, Version 2.0.
+Third-party components retain their original licenses and copyright notices.
+The dependency inventory and the scope of the license exceptions are in
+docs/DEPENDENCY_LICENSES.md.
+
+The approved exceptions cover components under the following terms:
+
+  Blue Oak Model License 1.0.0 https://blueoakcouncil.org/license/1.0.0
+  Zero-Clause BSD https://spdx.org/licenses/0BSD.html
+  Python Software Foundation License 2.0 https://spdx.org/licenses/PSF-2.0.html
+  Unicode License v3 https://www.unicode.org/license.txt
+  Apache License 2.0 with LLVM exception https://spdx.org/licenses/LLVM-exception.html

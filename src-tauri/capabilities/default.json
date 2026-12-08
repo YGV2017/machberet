@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for Machberet main window",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "allow-store-provider-key",
+    "allow-provider-has-key",
+    "allow-remove-provider-key",
+    "allow-check-provider-connection",
+    "allow-request-provider",
+    "allow-cancel-provider-request",
+    "allow-write-export-bundle",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "fs:allow-read-file",
+    "fs:allow-write-file",
+    "fs:allow-mkdir"
+  ]
+}

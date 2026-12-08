@@ -67,7 +67,11 @@ UI components and workflow orchestrators in `src/components/` **must only** depe
 
 * **TypeScript:** `"strict": true`, `"noUncheckedIndexedAccess": true`, zero `@ts-ignore` / `any` without an explanatory comment.
 * **Rust:** Pass `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test`.
-* **Frontend:** Pass `tsc --noEmit`, linter, Vitest unit tests, and `vite build` / `tauri build` before marking a task complete.
+* **Frontend:** Pass `tsc --noEmit`, linter, Vitest unit/integration tests, and `vite build` / `tauri build` before marking a task complete.
+* **Automated Testing per Module (Mandatory):**
+  * **Every first-party module** created (`src/core/`, `src/adapters/`, `src/components/`, `src/workers/`, `src-tauri/src/`, and future `src/plugins/`) **must** have automated tests (`Vitest` / Testing Library or `cargo test`) covering happy paths, edge cases (including mixed Hebrew/English BiDi and 2-page spreads), and failure modes.
+  * **External libraries need no standalone/manual user testing:** Do not write tests for the internals of third-party packages (`pdfjs-dist`, `pdf-lib`, `markdown-it`, `CodeMirror 6`, `Typst`, `OpenCV.js`, `reqwest`).
+  * **Integration tests must include real external libraries:** Automated integration suites (`tests/integration/` and Rust integration tests) must exercise our adapters **together with the real external libraries** on synthetic/real fixtures (e.g., real `pdfjs-dist` unpacking, real image crop/warp output, real `markdown-it` HTML generation, real `Typst` + `pdf-lib` PDF + scan appendix assembly, and Rust `reqwest` against a local test HTTP server)—do not mock away external library boundaries in integration tests.
 * **Keep files focused:** Small single-purpose functions and components; extract shared helpers instead of duplicating logic; preserve existing comments/docstrings unrelated to your diff.
 * **Do not fake verification:** Report exact commands run and exact pass/fail scope. Never claim mobile or OS behavior works unless tested on that target.
 
@@ -76,12 +80,22 @@ UI components and workflow orchestrators in `src/components/` **must only** depe
 ## 3.5 Open-Source Licensing & Anti-Proprietary Rules (`Apache-2.0`)
 This repository is licensed under the **Apache License 2.0** ([LICENSE](./LICENSE)) for free public download and commercial-safe distribution. Every agent **must** protect that license compatibility:
 * **Allowed dependency licenses only:** `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Unlicense`, `CC0-1.0`, `Zlib`, `MPL-2.0` (only unmodified or cleanly isolated crates/packages), and `OFL-1.1` for open-source fonts (retaining their `OFL.txt` notice).
+* **Approved exceptions:** Only the exact dependencies, versions, and licenses recorded in [docs/DEPENDENCY_LICENSES.md](./docs/DEPENDENCY_LICENSES.md). Every other dependency follows the list above.
 * **Strictly forbidden in code, dependencies, assets, or binaries:**
   * Any **proprietary, closed-source, paid SDK, or non-free / "source-available"** software (e.g., `BUSL`, `SSPL`, PolyForm Noncommercial, `CC-BY-NC`, proprietary binaries/DLLs, or restricted commercial APIs bundled into the app).
   * Any **strong copyleft (`GPL-*`, `AGPL-*`)** packages, crates, or native tools (e.g., `MuPDF`, `Poppler`) that conflict with `Apache-2.0` distribution or future Android/iOS app stores.
   * **Proprietary system fonts or copyrighted assets:** Never copy OS-bundled fonts (`Arial`, `David`, `Calibri`, `Times New Roman`, etc.) or unlicensed icons/assets into the repo—use `OFL-1.1` fonts (`Noto Sans Hebrew`, `Rubik`, `Heebo`) and permissive open-source icons (`lucide-react`, MIT/ISC).
   * **Zero embedded credentials or model weights with commercial restrictions:** Cloud AI access must remain strictly user-supplied (**BYOK**), and any optional local models must only be downloaded/configured by the user at runtime, never bundled with restricted weights.
 * **Verify license before adding any dependency:** Check `npm view <pkg> license` / `cargo info <crate>` before installation, and configure automated license checking (`cargo-deny` / npm license check) in CI once scaffolded.
+
+---
+
+## 3.6 Documentation, Ontology & Session Continuity (`docs/`)
+* **Implementation documentation folder (`docs/`):** Document architecture decisions, module contracts, WBS tasks, and implementation notes inside `docs/`. Keep docs updated in the same change whenever code or architecture changes.
+* **Application Ontology (`docs/ONTOLOGY.md`):** Maintain [docs/ONTOLOGY.md](./docs/ONTOLOGY.md) as the single canonical vocabulary for all domain entities, lifecycle states, TypeScript/Rust types, UI labels, and prompt tags (`BatchSession`, `PageItem`, `PageQuad`, `DrawingBox`, `MaskedPage`, `VisionProvider`, `ExportBundle`, etc.). Never invent conflicting aliases across modules or agents—update the ontology first when introducing new concepts.
+* **Progress Log & Work Log (`docs/PROGRESS_LOG.md`, `docs/WORK_LOG.md`):**
+  * **Before starting or resuming work:** Read [docs/PROGRESS_LOG.md](./docs/PROGRESS_LOG.md), the latest entries in [docs/WORK_LOG.md](./docs/WORK_LOG.md), and [docs/WBS.md](./docs/WBS.md) to pick up cleanly from the last checkpoint.
+  * **Before stopping or handing off:** Update task statuses in [docs/PROGRESS_LOG.md](./docs/PROGRESS_LOG.md) and append a dated entry in [docs/WORK_LOG.md](./docs/WORK_LOG.md) recording completed work, files modified, exact verification commands/results, open questions/blockers, and the exact next WBS task ID.
 
 ---
 

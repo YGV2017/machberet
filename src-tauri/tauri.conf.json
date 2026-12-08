@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Machberet",
+  "version": "0.1.0",
+  "identifier": "io.machberet.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1421",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Machberet",
+        "width": 1280,
+        "height": 840,
+        "minWidth": 360,
+        "minHeight": 600,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:;"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "resources": {
+      "../LICENSE": "licenses/Machberet.txt",
+      "../NOTICE": "licenses/NOTICE.txt",
+      "../src/assets/fonts/OFL.txt": "licenses/NotoSansHebrew-OFL.txt",
+      "../src/assets/licenses/React-pdf-MIT.txt": "licenses/React-pdf-MIT.txt",
+      "../src/assets/licenses/Yoga-MIT.txt": "licenses/Yoga-MIT.txt"
+    }
+  }
+}
