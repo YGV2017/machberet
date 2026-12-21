@@ -1,11 +1,14 @@
 import type { PageWarpOptions } from '../core/image/IPageProcessor';
 import { clampPagePoint, fitImageSize, pageCorners, pageWarpSize } from '../core/image/pageGeometry';
-import type { PageQuad, Point2D, WarpedPage } from '../core/types';
+import type { DrawingBox, PageQuad, Point2D, WarpedPage } from '../core/types';
 import { enhancePagePixels, warpPagePixels } from '../adapters/image/warpPagePixels';
 import { encodeVisionImage, type VisionImageRequest } from '../adapters/image/encodeVisionImage';
 import { prepareDrawingRegions, type RegionRequest } from '../adapters/region/prepareDrawingRegions';
 import { encodeAppendixScan, type ScanImageRequest } from '../adapters/image/encodeAppendixScan';
 import type { WorkerResponse } from '../adapters/workers/workerRequest';
+import type { BoundaryRequest } from '../adapters/image/detectPageBoundary';
+import { previewInk, type InkRequest } from '../adapters/region/previewInk';
+import type { LayoutRequest } from '../adapters/region/detectLayout';
 
 interface WarpRequest {
   readonly kind: 'warp';
@@ -14,7 +17,7 @@ interface WarpRequest {
   readonly options: PageWarpOptions;
 }
 
-export type ImageRequest = WarpRequest | RegionRequest | VisionImageRequest | ScanImageRequest;
+export type ImageRequest = WarpRequest | RegionRequest | VisionImageRequest | ScanImageRequest | BoundaryRequest | LayoutRequest | InkRequest;
 type ImageResponse<T> = WorkerResponse<T>;
 
 const worker = self as unknown as DedicatedWorkerGlobalScope;
@@ -82,7 +85,15 @@ async function processCrop(request: WarpRequest) {
 
 worker.addEventListener('message', async ({ data }: MessageEvent<ImageRequest>) => {
   try {
-    if (data.kind === 'regions') {
+    if (data.kind === 'detect') {
+      const { detectPageBoundary } = await import('../adapters/image/detectPageBoundary');
+      worker.postMessage({ result: await detectPageBoundary(data) } satisfies ImageResponse<PageQuad | null>);
+    } else if (data.kind === 'ink') {
+      worker.postMessage({ result: await previewInk(data) });
+    } else if (data.kind === 'layout') {
+      const { detectDrawingLayout } = await import('../adapters/region/detectLayout');
+      worker.postMessage({ result: await detectDrawingLayout(data) } satisfies ImageResponse<DrawingBox[]>);
+    } else if (data.kind === 'regions') {
       const { result, buffers } = await prepareDrawingRegions(data);
       worker.postMessage({ result }, buffers);
     } else if (data.kind === 'visionImage') {

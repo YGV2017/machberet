@@ -58,6 +58,10 @@ Within a `BatchSession`, a `SourceInput` is identified at import by its SHA-256 
 | **`DrawingAsset`** | Unmasked PNG crop extracted from a `WarpedPage` at a `DrawingBox`. Saved cleanly for Markdown/HTML/PDF embedding. | `boxId`, `assetFileName` (`<slug>-drawing-N.png`), `pngBytes`, `width`, `height` |
 | **`MaskedPage`** | Copy of `WarpedPage` sent to an `IVisionProvider`, where each `DrawingBox` is covered by a framed `[DRAWING_N]` placeholder tag. | `pngBytes`, `drawingRefs: string[]` (`["DRAWING_1", ...]`) |
 
+**Auto-detect corners** asks `IPageProcessor.detectPageBoundary` for an editable `PageQuad`. **Two-page spread** requests a single outer boundary around both leaves. A missing boundary returns `null` and leaves the handles in place. Only **Apply crop** saves the edited boundary.
+
+**Suggest drawing boxes** asks `IRegionDetector.suggestDrawingBoxes` to run the selected local **layout model** on a `WarpedPage`. Suggested `DrawingBox` entries join the editable draft where they fit beside existing boxes. Only **Save drawing boxes** commits them. The selected layout model file is held for the current app session.
+
 Drawing boxes use integer pixel edges in the corrected `WarpedPage`. Boxes can touch edges and must have disjoint interiors. Their 1-based indices follow creation order within each page and close gaps after deletion. Changing the crop clears the saved boxes and derived images. `IRegionDetector.prepare` returns `PreparedRegions`, the `MaskedPage` together with its unmasked `DrawingAsset` PNGs. `assetFileName` is `<note-slug>-drawing-N.png` when a note slug is known, and `drawing_N.png` for the in-memory, page-local preparation before export naming. Pages with zero boxes reuse the corrected PNG and have empty drawing references.
 
 ### 2.3 Vision AI & Continuity Context
@@ -103,4 +107,8 @@ Drawing boxes use integer pixel edges in the corrected `WarpedPage`. Boxes can t
 * **VLM Inline Text Marker (in raw Markdown):** `[[DRAWING_1]]`, `[[DRAWING_2]]`, ...
 * **Marker resolution:** A page-local reference maps to its `DrawingAsset`. An unresolved reference stays as literal text with a review warning. A repeated reference embeds once. Missing images are added separately with a review warning.
 * **Exported Drawing Filename:** `<note-slug>-drawing-<N>.png` inside `assets/`
-* **BiDi Directionality Rule:** Never use `dir="rtl"` globally; HTML/UI block elements always use `dir="auto"`.
+* **BiDi Directionality Rule:** Never use `dir="rtl"` globally. Preview and HTML block elements derive `dir` from their text — `rtl` for pure Hebrew, `ltr` for pure English, `auto` for mixed or neutral runs (`src/core/bidi/blockDirection.ts`); the CodeMirror editor applies the same derivation per line.
+
+- **InkRegion** — temporary corrected-page rectangle estimated from local contrast, labeled writing, drawing or uncertain. Preview regions never mask pixels or create DrawingBoxes.
+
+- **InkGroup** — preview-only envelope of linked InkRegions on one leaf. Members retain their original rectangles. Links describe duplicates, containment, aligned writing or drawing fragments. Show fragments switches back to the original rectangles.

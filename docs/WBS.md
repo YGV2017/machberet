@@ -186,16 +186,17 @@
 
 ## Phase 5: Automation Upgrades & Mobile Port (Future Expansion)
 
-### `WBS-5.1` — Optional `OpenCV.js` (`jscanify`) Auto-Corner Pre-Fill (`IPageProcessor`)
-* **Scope:** Add `OpenCvProcessor` behind `IPageProcessor` inside `image.worker.ts` to auto-detect 4 corners (with 2-page spread option) as editable defaults, enforcing `try/finally { mat.delete(); }`.
+### `WBS-5.1` — Optional automatic corner suggestions (`IPageProcessor`)
+* **Scope:** Offer editable corners for a single page or the outer boundary of a two-page spread. Keep manual adjustment and explicit crop approval.
+* **Implementation:** `HomographyProcessor.detectPageBoundary` loads a [JavaScript detector](./DEPENDENCY_LICENSES.md#phase-5-corner-detection) through `image.worker.ts`. The detector uses RGBA pixels and needs no OpenCV.js or WASM allocations.
 * **Depends on:** `WBS-1.5`
-* **Tests:** Real `OpenCV.js` integration test on skewed paper & 2-page spread fixtures + WASM heap cleanup checks.
+* **Tests:** Real Worker integration on a skewed EXIF-oriented page, two-page spreads and blank input. Check coordinate accuracy, manual fallback, preview and crop persistence, cancellation, worker termination, bitmap and canvas cleanup, and preview URL release across an 11-photo batch.
 
 ### `WBS-5.2` — Optional Auto-Drawing Box Proposer (`AutoLayoutDetector`)
-* **Scope:** Add `AutoLayoutDetector` behind `IRegionDetector` (permissive OSS ONNX layout model or grounded VLM bbox adapter) proposing initial `DrawingBox[]` in the canvas editor.
-* **Candidate:** Evaluate PaddleOCR's standalone PP-DocLayoutV4, with a smaller permissively licensed detector as an alternative if needed. Map picture and chart proposals to editable drawing boxes. Verify the exact checkpoint license and worker runtime before adoption. [PaddleOCR layout module](https://www.paddleocr.ai/main/en/version3.x/module_usage/layout_analysis.html)
+* **Scope:** Offer editable picture and chart boxes on a corrected page. Keep manual editing and explicit save.
+* **Implementation:** `AutoLayoutDetector` uses ONNX Runtime Web and a user-selected PP-DocLayout-S checkpoint in the image worker. It processes each half of a two-page spread separately and maps the results to shared page coordinates. The editor appends proposals that fit beside the existing draft. [Checkpoint and runtime review](./DEPENDENCY_LICENSES.md#phase-5-drawing-detection)
 * **Depends on:** `WBS-1.6`
-* **Tests:** Unit and real-library integration tests for box normalization, user acceptance and correction, and fallback. Measure missed drawings and cases where a proposed box covers adjacent writing, including on bilingual spreads.
+* **Tests:** Unit and real-runtime integration tests cover coordinate mapping, overlap filtering, invalid model, cancellation, explicit save, and box correction. Check against annotated drawings and adjacent text on single pages and a bilingual spread. See the work log for the comparison with PP-DocLayoutV4 and the command that enables model-backed coverage.
 
 ### `WBS-5.3` — Tauri 2.0 Android Target (Tablet & Phone)
 * **Scope:** Initialize `tauri android init`, verify responsive phone/tablet workflows, touch corner loupe ergonomics, native camera input, and LAN Wi-Fi connection to Desktop Ollama / `llama.cpp`.
@@ -224,3 +225,24 @@
 
 * Use the results of `WBS-5.5` to decide whether a HeOCR-based printed-Hebrew plugin merits integration. Include modern print, old print, and niqqud in the evaluation. Keep any Tesseract-based integration in the optional plugin layer and audit the selected runtime, models, and dependencies.
 * Use Surya's region and reading-order output as a design reference. Keep its restricted model weights outside app distributions. Consider an optional PaddleOCR parsing adapter if its structured output and measured Hebrew results justify the deployment cost. Keep Qwen on Ollama available for the general notebook workflow. [Comparison and upstream sources](../README.md#ocr-project-comparison)
+
+### `WBS-5.9` — Preview-first batch scanning and local OCR modes
+
+**2026-12-19 checkpoint.** [Visual review of offline region grouping](./HANDOFF_2026-12-19.md) is next. Batch preview and OCR comparison remain pending.
+
+**2026-12-20 checkpoint.** The grouped and fragment views of `sample_scans/20261216_142651.jpg` were reproduced headlessly (see [WORK_LOG](./WORK_LOG.md)). Triangle grouping is correct; the recorded errors are an over-merged 621px envelope across two middle sketches, a lower-left paragraph absorbed into a drawing envelope, and the writing overlap at the triangle top edge. The user picked the paragraph envelope first; `groupInk` now links adjacent fragments only between two drawing strokes, with regression tests in `tests/unit/groupInk.test.ts` and `tests/integration/drawingSuggestions.browser.tsx`. Errors #1 and #3 remain open. Batch preview and OCR comparison remain pending.
+
+**2026-12-20 fixes.** With the user's approval, errors #2 and #1 were both fixed in `groupInk` with regression tests: fragment links require two drawing strokes, and fragment unions wider than 70 percent of the leaf stay separate. The notebook now shows 64 groups / 69 fragments with the triangle envelope unchanged. Error #3 was accepted by the user as writing above the square: the overlap stays, and guard tests keep partially overlapping writing out of drawing envelopes. Region-preview diagnostics are complete pending user review in the app; batch preview and OCR comparison remain pending.
+
+**Priority.** Begin this desktop workflow task before `WBS-5.3` Android setup. It builds on `WBS-5.1` and `WBS-5.2`. Use `WBS-5.5` for the same-page OCR evaluation.
+
+**Batch cropping.** Use automatic crops by default and show a readable preview of the actual crop that will be transcribed. The user can start the batch without opening **Crop** or clicking **Apply crop** on each image. Let the user open any preview to inspect the original, adjust the four corners, change single-page or spread mode, or keep the full image. If automatic detection has no usable boundary, show the full-image preview and indicate that it will be used. A full-image fallback can continue with the batch. Use capped previews and create the processing-resolution crop from the same geometry when needed.
+
+**Reported drawing miss.** The user found automatic page cropping nearly perfect on their scans and reported a page with text and drawings whose drawings were missing from the result. Reproduce with that page when available. Inspect proposed and saved boxes, the `[DRAWING_N]` placeholders in **Preview mask**, the extracted PNGs, and the review and exported note. Record the first stage where the drawing is lost. Keep manual box controls and use the existing extraction and export path for confirmed regions.
+
+**Two selectable local OCR modes.**
+
+1. **Single model.** A larger vision-language model sees the whole corrected page. It proposes drawing coordinates and returns transcription with drawing placement markers. Machberet validates the coordinates and extracts the actual drawing pixels from the corrected scan.
+2. **Separate layout and OCR models.** A layout model proposes regions. Machberet uses the corrected scan to crop drawings and mask their locations. A second model transcribes the masked page or each leaf in the intended reading order. Start at page or leaf level. Try finer text regions where small handwriting or dense layouts justify it. Use the current PP-DocLayout-S and Ollama `qwen3.5:2b` workflow as the baseline. Include PP-DocLayoutV4 as a layout candidate if it helps reproduce the miss.
+
+**Acceptance and evaluation.** Verify a mixed batch can proceed with zero per-image crop confirmations and that the OCR input matches the preview, including a user override, a full-image fallback, and a two-page spread. Compare both OCR modes on the reported page and the same real Hebrew/English notebook pages. Record missed drawings, false boxes, nearby writing covered by masks, OCR errors or omissions, reading order, runtime, and review correction time. Use those results to choose model defaults. Keep both modes on the same review and export flows.

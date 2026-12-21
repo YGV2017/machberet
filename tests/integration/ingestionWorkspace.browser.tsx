@@ -122,8 +122,8 @@ it('previews, applies and reopens a crop without losing the original page', asyn
     fireEvent.change(screen.getByLabelText('Select files'), { target: { files: [scan] } });
     const openCrop = await screen.findByRole('button', { name: 'Crop page 1' });
     await waitFor(() => expect(openCrop).toBeEnabled());
-    const originalUrl = screen.getByRole('listitem').querySelector('img')?.getAttribute('src');
     await userEvent.click(openCrop);
+    const originalUrl = screen.getByRole('img', { name: 'Original page' }).getAttribute('src');
     const corner = screen.getByRole('button', { name: 'Top left corner' }) as HTMLButtonElement;
     expect(corner.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
     expect(corner.style.left).toBe('0%');

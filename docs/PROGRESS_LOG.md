@@ -1,8 +1,11 @@
 # Progress Log — Machberet
 
-> **Last Updated:** 2026-12-08 11:15 (+02:00)  
-> **Current Phase:** Phase 4 complete. Combined and per-page export supports Markdown, HTML, and clean bilingual PDFs with optional linked scan pages.  
-> **Next Planned Task:** `WBS-5.1`. Evaluate automatic corner prefill.  
+> **Last Updated:** 2026-12-19 (+02:00)
+>
+> **Current Phase:** Phase 5, WBS-5.9 in progress. All three recorded grouped-view errors resolved on 2026-12-20: #1 and #2 fixed in groupInk with regression tests, #3 accepted as writing with guard tests. 87 unit and 6 browser tests green.
+>
+> **Next Planned Task:** WBS-5.9 batch preview-first flow — automatic crops by default with readable previews and zero per-image confirmations ([WORK_LOG](./WORK_LOG.md)), then the two local OCR modes comparison.
+>
 > **License approvals:** The audit applies the [approved exact dependency exceptions](./DEPENDENCY_LICENSES.md).
 > **Development URL:** `http://localhost:1421` for Vite and Tauri.
 
@@ -59,12 +62,21 @@
 * `[x]` **WBS-4.3** — Combined or separate Markdown, HTML, and PDF notes verified with a three-page batch. The review workspace keeps independent edits, and the native writer asks once before replacing a separate-note batch.
 * `[x]` **WBS-4.4** — Golden bilingual suite and license audits passed. Windows NSIS and Ubuntu Debian debug packages built. The Windows app saved both PDF modes through its folder picker, and all seven sample pages were visually checked. Linux verification covered packaging and Rust tests.
 
-## Phase 5: Automation Upgrades & Mobile Port (Future Expansion)
-* `[ ]` **WBS-5.1** — Optional `OpenCV.js` (`jscanify`) Auto-Corner Pre-Fill (`IPageProcessor`)
-* `[ ]` **WBS-5.2** — Optional Auto-Drawing Box Proposer (`AutoLayoutDetector`)
+## Phase 5: Automation Upgrades & Mobile Port
+* `[x]` **WBS-5.1** — On-demand suggestions from the image worker verified in Edge and Windows WebView2 on synthetic skewed pages, spreads and blank input. Manual adjustment remains available. Real-photo accuracy and mobile runtime behavior remain unmeasured.
+* `[x]` **WBS-5.2** — Verified local PP-DocLayout-S drawing box suggestions, editing and explicit save in Edge and Windows WebView2. Evaluation covered synthetic single pages, a bilingual spread and a text-only page. Real notebooks and mobile inference remain unmeasured.
 * `[ ]` **WBS-5.3** — Tauri 2.0 Android Target (Tablet & Phone)
 * `[ ]` **WBS-5.4** — Tauri 2.0 iOS Target (Future)
 * `[ ]` **WBS-5.5** — Compare OCR engines on the same pages
 * `[ ]` **WBS-5.6** — Read trustworthy PDF text before OCR
 * `[ ]` **WBS-5.7** — Optional curled-page correction
 * `[ ]` **WBS-5.8** — Evaluate optional specialized OCR and layout integrations
+* `[ ]` **WBS-5.9** — Preview-first batch scanning and local OCR modes. The user can continue from automatic crop previews with optional per-image adjustments. Investigate the missed drawing on a real scan and compare single-model and separate layout/OCR workflows.
+* WBS-5.9 in progress (2026-12-19). First real notebook diagnostic failed to isolate individual drawings on raw and rectangular-cropped inputs. App-corrected page check pending.
+* WBS-5.9 experimental offline Preview regions available. Edge viewport and sample bounds checks passed. Grouping remains unreliable. Next check the triangle and nearby writing against labeled regions.
+* WBS-5.9 reversible region grouping passed notebook triangle bounds and responsive Edge checks. Next assess partial overlaps and label coverage on annotated pages.
+* WBS-5.9 grouped and fragment views reproduced headlessly on 2026-12-20 (56 groups / 69 fragments, triangle envelope correct). Recorded over-merge of two middle sketches, a paragraph envelope in the lower-left cluster and the top writing overlap. Error priority pending user pick.
+* WBS-5.9 error #2 fixed 2026-12-20 (user pick): fragment links now require two drawing strokes; the paragraph stays outside the sketch envelope. 85 unit and 6 browser tests green; triangle bounds unchanged (61 groups / 69 fragments). Errors #1 and #3 remain.
+* WBS-5.9 error #1 fixed 2026-12-20 (user approved): fragment unions wider than 70 percent of the leaf stay separate; the two middle sketches each get an envelope and the caption stays writing. 86 unit and 6 browser tests green (64 groups / 69 fragments). Error #3 remains.
+* WBS-5.9 error #3 accepted 2026-12-20 (user pick): the squiggle above the square is writing; the overlap with the triangle envelope stays, guarded by unit and browser tests that keep partially overlapping writing out of drawing envelopes. 87 unit and 6 browser tests green. Region-preview diagnostics complete pending user review in the app.
+* WBS-5.9 (2026-12-21) BiDi direction is now derived from transcribed text per block/line (`rtl`/`ltr`/`auto` via `src/core/bidi/blockDirection.ts`) instead of blanket `dir="auto"`, fixing English notes rendering right-to-left. Transcription prompts gained column-by-column instructions for multi-column pages. `BoxDetectionMode` (`opencv` default | `vlm` | `layout`) and `supportsBoxProposal` capability types added; adapter/pipeline/UI wiring still open. 91 unit/integration and 35 browser tests green.

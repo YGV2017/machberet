@@ -278,6 +278,7 @@ machberet/
 ### **Phase 5: Automation Upgrades & Mobile Port (Future Expansion)**
 * Add optional `OpenCV.js` (`jscanify`) / Rust auto-corner detection (pre-filling the 4 handles, with 2-page spread detection mode).
 * Add optional auto-drawing box proposals (ONNX layout model or grounded VLM bbox suggestions) feeding into the manual box editor as editable defaults.
+* Prioritize preview-first desktop batch scanning before Android setup. Use automatic crop previews with optional per-image edits, investigate missing drawings on real notebook scans, and compare the single-model and separate layout/OCR workflows in [WBS-5.9](docs/WBS.md#wbs-59--preview-first-batch-scanning-and-local-ocr-modes).
 * Configure Tauri 2.0 mobile targets (iOS & Android), camera capture, and LAN bridge to Desktop Ollama / `llama.cpp`.
 * Evaluate OCR engines on the same pages, prototype digital PDF text extraction, and evaluate curled-page correction and optional specialized OCR. See [Phase 5 in the work breakdown](docs/WBS.md) and the [OCR project comparison](README.md#ocr-project-comparison).
 

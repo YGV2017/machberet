@@ -1,8 +1,9 @@
 import { type PointerEvent } from 'react';
+import type { CropKind } from '../../core/image/autoCropPage';
 import type { ImportedPage } from '../../core/ingest/ingestSource';
 
 interface Props {
-  readonly pages: readonly (ImportedPage & { readonly cropped?: boolean; readonly masked?: boolean })[];
+  readonly pages: readonly (ImportedPage & { readonly cropped?: boolean; readonly cropKind?: CropKind; readonly masked?: boolean })[];
   readonly busy: boolean;
   readonly onMove: (id: string, index: number) => void;
   readonly onRemove: (id: string) => void;
@@ -40,7 +41,12 @@ export function PageThumbnailStrip({ pages, busy, onMove, onRemove, onCrop, onDr
             {page.pageNumber !== undefined && (
               <p className="px-1 text-xs font-medium text-slate-700">Page {page.pageNumber} of {page.pageCount}</p>
             )}
-            {page.cropped && <p className="px-1 text-xs text-teal-800">{page.masked ? 'Mask prepared' : 'Cropped'}</p>}
+            {page.cropped && (
+              <p className={`px-1 text-xs ${page.cropKind === 'full_fallback' && !page.masked ? 'text-amber-800' : 'text-teal-800'}`}>
+                {page.masked ? 'Mask prepared' : page.cropKind === 'auto' ? 'Auto-cropped'
+                  : page.cropKind === 'full_fallback' ? 'Full page (no border found)' : 'Cropped'}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-1">
               <button
                 type="button"

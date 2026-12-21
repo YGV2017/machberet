@@ -1,6 +1,7 @@
 import { clampPagePoint } from '../image/pageGeometry';
 import { isValidDrawingBox } from '../pageValidation';
 import type { DrawingBox, Point2D } from '../types';
+import type { InkRegion } from './IRegionDetector';
 
 export function drawingBoxFromPoints(box: DrawingBox, from: Point2D, to: Point2D, width: number, height: number): DrawingBox {
   const first = clampPagePoint(from, width, height);
@@ -8,6 +9,31 @@ export function drawingBoxFromPoints(box: DrawingBox, from: Point2D, to: Point2D
   const x = Math.round(Math.min(first.x, second.x));
   const y = Math.round(Math.min(first.y, second.y));
   return { ...box, x, y, width: Math.round(Math.max(first.x, second.x)) - x, height: Math.round(Math.max(first.y, second.y)) - y };
+}
+
+export function drawingBoxFromInkRegion(region: InkRegion, index: number, width: number, height: number): DrawingBox | undefined {
+  const candidate = drawingBoxFromPoints(
+    { id: crypto.randomUUID(), index, x: region.x, y: region.y, width: region.width, height: region.height },
+    { x: region.x, y: region.y },
+    { x: region.x + region.width, y: region.y + region.height },
+    width,
+    height,
+  );
+  return candidate.width > 0 && candidate.height > 0 ? candidate : undefined;
+}
+
+export function appendInkRegions(
+  boxes: readonly DrawingBox[],
+  regions: readonly InkRegion[],
+  width: number,
+  height: number,
+): DrawingBox[] {
+  let draft = [...boxes];
+  for (const region of regions) {
+    const box = drawingBoxFromInkRegion(region, draft.length + 1, width, height);
+    if (box) draft = appendDrawingSuggestions(draft, [box]);
+  }
+  return draft;
 }
 
 export function boxesOverlap(a: DrawingBox, b: DrawingBox): boolean {
@@ -34,4 +60,15 @@ export function validateDrawingBoxes(boxes: readonly DrawingBox[], width: number
 
 export function reindexDrawingBoxes(boxes: readonly DrawingBox[]): DrawingBox[] {
   return boxes.map((box, i) => box.index === i + 1 ? box : { ...box, index: i + 1 });
+}
+
+/** Append suggestions only where they fit beside existing boxes. */
+export function appendDrawingSuggestions(boxes: readonly DrawingBox[], suggestions: readonly DrawingBox[]): DrawingBox[] {
+  const draft = [...boxes];
+  for (const box of suggestions) {
+    if (!draft.some((existing) => existing.id === box.id || boxesOverlap(existing, box))) {
+      draft.push({ ...box, index: draft.length + 1 });
+    }
+  }
+  return draft;
 }

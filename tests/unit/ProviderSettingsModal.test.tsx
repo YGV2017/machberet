@@ -74,3 +74,25 @@ it('clears key input after saving, handles a connection failure, and permits an 
     config: { providerId: 'openai_compat', modelId: 'vision', spreadDirection: 'auto' },
   });
 });
+
+it('allows selecting and clearing the optional local layout model in the same dialog', () => {
+  const onSelectLayoutModel = vi.fn();
+  const onClearLayoutModel = vi.fn();
+  const model = new File(['onnx'], 'pp_doclayout_s.onnx');
+  const { rerender } = render(
+    <ProviderSettingsModal onSelect={vi.fn()} onClose={vi.fn()}
+      onSelectLayoutModel={onSelectLayoutModel} onClearLayoutModel={onClearLayoutModel} />,
+  );
+  expect(screen.getByText('2. Drawing detection model (optional, local)')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Use model' })).toBeNull();
+  fireEvent.change(screen.getByLabelText('Choose PP-DocLayout-S model'), { target: { files: [model] } });
+  expect(onSelectLayoutModel).toHaveBeenCalledWith(model);
+
+  rerender(
+    <ProviderSettingsModal onSelect={vi.fn()} onClose={vi.fn()} layoutModel={model}
+      onSelectLayoutModel={onSelectLayoutModel} onClearLayoutModel={onClearLayoutModel} />,
+  );
+  expect(screen.getByText('pp_doclayout_s.onnx')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove model' }));
+  expect(onClearLayoutModel).toHaveBeenCalledTimes(1);
+});

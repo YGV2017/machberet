@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HomographyProcessor } from '../../src/adapters/image/HomographyProcessor';
-import { fullImageQuad } from '../../src/core/image/pageGeometry';
+import { fullImageQuad, pageCorners } from '../../src/core/image/pageGeometry';
 import type { PageQuad, Point2D, WarpedPage } from '../../src/core/types';
 import rotatedExifUrl from '../fixtures/rotated-exif.jpg?url';
 
@@ -47,6 +47,60 @@ async function croppedPixels(page: WarpedPage) {
 
 describe('HomographyProcessor in the crop worker', () => {
   const processor = new HomographyProcessor();
+
+  it('maps a reduced JPEG back to full oriented coordinates and rejects a single leaf in spread mode', async () => {
+    const canvas = new OffscreenCanvas(1800, 1200);
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#37373f';
+    context.fillRect(0, 0, 1800, 1200);
+    context.translate(0, 1200);
+    context.rotate(-Math.PI / 2);
+    const expected = [{ x: 180, y: 110 }, { x: 1090, y: 230 }, { x: 980, y: 1650 }, { x: 70, y: 1520 }];
+    fill(context, '#fefbf0', expected);
+    context.fillStyle = 'black';
+    context.font = '40px sans-serif';
+    context.fillText('מחברת · Notebook', 350, 420);
+    // Reuse the fixture's JPEG start marker and APP1 segment (orientation 6).
+    const header = (await (await fetch(rotatedExifUrl)).blob()).slice(0, 105);
+    const photo = await canvas.convertToBlob({ type: 'image/jpeg' });
+    const source = new Uint8Array(await new Blob([header, photo.slice(2)]).arrayBuffer());
+    const quad = await processor.detectPageBoundary(source);
+    expect(quad?.isTwoPageSpread).toBe(false);
+    pageCorners.forEach((key, index) => {
+      expect(Math.abs(quad![key].x - expected[index]!.x)).toBeLessThan(5);
+      expect(Math.abs(quad![key].y - expected[index]!.y)).toBeLessThan(5);
+    });
+    expect(await processor.detectPageBoundary(source, true)).toBeNull();
+  });
+
+  it('leaves borrowed bitmaps open and terminates workers on misses, errors and aborts', async () => {
+    const blank = await createImageBitmap(new ImageData(350, 200));
+    const terminate = vi.spyOn(Worker.prototype, 'terminate');
+    try {
+      expect(await processor.detectPageBoundary(blank)).toBeNull();
+      expect(blank.width).toBe(350);
+      await expect(processor.detectPageBoundary(Uint8Array.of(1))).rejects.toThrow();
+      const controller = new AbortController();
+      const request = processor.detectPageBoundary(blank, false, controller.signal);
+      controller.abort();
+      await expect(request).rejects.toHaveProperty('name', 'AbortError');
+      expect(terminate).toHaveBeenCalledTimes(3);
+    } finally {
+      terminate.mockRestore();
+      blank.close();
+    }
+  });
+
+  it('suggests the four outside corners of a skewed two-page spread', async () => {
+    const source = await makeSkewedSpread();
+    const quad = await processor.detectPageBoundary(source, true);
+    expect(quad?.isTwoPageSpread).toBe(true);
+    for (const corner of pageCorners) {
+      expect(Math.abs(quad![corner].x - spread[corner].x)).toBeLessThan(3);
+      expect(Math.abs(quad![corner].y - spread[corner].y)).toBeLessThan(3);
+    }
+    expect(source.byteLength).toBeGreaterThan(0);
+  });
 
   it('rectifies both halves of a skewed spread and drops its outside background', async () => {
     const source = await makeSkewedSpread();

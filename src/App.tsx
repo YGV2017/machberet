@@ -6,6 +6,7 @@ import { DrawingWorkspace } from './components/workspace/DrawingWorkspace';
 import { ProviderSettingsModal } from './components/settings/ProviderSettingsModal';
 import { ReviewWorkspace } from './components/review/ReviewWorkspace';
 import type { ReviewServices } from './core/export/ReviewServices';
+import { autoCropImportedPage, type CropKind } from './core/image/autoCropPage';
 import type { IPageProcessor } from './core/image/IPageProcessor';
 import type { ImagePreview } from './core/ingest/IImageLoader';
 import { compareImportedPages, ingestSource, readSourceFile, type ImportedPage, type IngestionServices } from './core/ingest/ingestSource';
@@ -45,8 +46,9 @@ export function App({ services, pickFiles, pageProcessor, regionDetector, provid
   });
   const [importedPages] = useState(() => new Map<string, ImportedPage>());
   const [sourceImports] = useState(() => new Map<string, SourceImport>());
-  const [warpedPages] = useState(() => new Map<string, { page: WarpedPage; preview: ImagePreview; regions?: PreparedRegions }>());
+  const [warpedPages] = useState(() => new Map<string, { page: WarpedPage; preview: ImagePreview; cropKind?: CropKind; regions?: PreparedRegions }>());
   const [editor, setEditor] = useState<{ id: string; mode: 'crop' | 'drawings' }>();
+  const [layoutModel, setLayoutModel] = useState<File>();
   const { pages, skipReview, exportMode } = useSyncExternalStore(store.subscribe, store.getState);
   const ongoing = useRef<AbortController>(null);
   const [busy, setBusy] = useState(false);
@@ -119,6 +121,27 @@ export function App({ services, pickFiles, pageProcessor, regionDetector, provid
             source.pageNumbers.add(pageNumber);
             sourceImports.set(digest, source);
             imported.push(page);
+            if (pageProcessor) {
+              try {
+                const autoCrop = await autoCropImportedPage(page, pageProcessor, services.imageLoader, signal);
+                if (signal.aborted) {
+                  autoCrop.preview.release();
+                  signal.throwIfAborted();
+                }
+                const batch = store.getState();
+                if (batch.pages.some((item) => item.id === page.id)) {
+                  batch.setPageQuad(page.id, autoCrop.quad);
+                  const previous = warpedPages.get(page.id);
+                  warpedPages.set(page.id, { page: autoCrop.page, preview: autoCrop.preview, cropKind: autoCrop.cropKind });
+                  batch.transitionPage(page.id, 'cropped');
+                  previous?.preview.release();
+                } else {
+                  autoCrop.preview.release();
+                }
+              } catch {
+                signal.throwIfAborted();
+              }
+            }
           }
           source.complete = true;
         } catch {
@@ -140,7 +163,10 @@ export function App({ services, pickFiles, pageProcessor, regionDetector, provid
   const thumbnails = pages.flatMap(({ id, status }) => {
     const page = importedPages.get(id);
     const corrected = warpedPages.get(id);
-    return page ? [{ ...page, preview: corrected?.preview ?? page.preview, cropped: Boolean(corrected), masked: status === 'masked' }] : [];
+    return page ? [{
+      ...page, preview: corrected?.preview ?? page.preview,
+      cropped: Boolean(corrected), cropKind: corrected?.cropKind, masked: status === 'masked',
+    }] : [];
   });
   const editing = pages.find(({ id }) => id === editor?.id);
   const source = editing && importedPages.get(editing.id);
@@ -150,7 +176,7 @@ export function App({ services, pickFiles, pageProcessor, regionDetector, provid
     const batch = store.getState();
     batch.setPageQuad(id, quad);
     const previous = warpedPages.get(id);
-    warpedPages.set(id, { page, preview });
+    warpedPages.set(id, { page, preview, cropKind: 'manual' });
     batch.transitionPage(id, 'cropped');
     previous?.preview.release();
     invalidateTranscription();
@@ -231,12 +257,17 @@ export function App({ services, pickFiles, pageProcessor, regionDetector, provid
     <main className="mx-auto w-full max-w-5xl space-y-6 px-4 py-8 sm:px-10 sm:py-10">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-semibold tracking-tight text-slate-950">Machberet</h1>
-        {providerRegistry && !editor && !reviewOpen && <button type="button" disabled={busy || running}
+        {(providerRegistry || regionDetector?.suggestDrawingBoxes) && !editor && !reviewOpen && <button type="button" disabled={busy || running}
           className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm font-medium enabled:hover:bg-slate-100 disabled:opacity-50"
-          onClick={() => setSettingsOpen(true)}>Provider settings</button>}
+          onClick={() => setSettingsOpen(true)}>Model settings</button>}
       </header>
-      {settingsOpen && providerRegistry && <ProviderSettingsModal registry={providerRegistry} selection={selection}
-        onClose={() => setSettingsOpen(false)} onSelect={selectProvider} />}
+      {settingsOpen && (providerRegistry || regionDetector?.suggestDrawingBoxes) && (
+        <ProviderSettingsModal registry={providerRegistry} selection={selection}
+          layoutModel={regionDetector?.suggestDrawingBoxes ? layoutModel : undefined}
+          onSelectLayoutModel={regionDetector?.suggestDrawingBoxes ? setLayoutModel : undefined}
+          onClearLayoutModel={regionDetector?.suggestDrawingBoxes ? () => setLayoutModel(undefined) : undefined}
+          onClose={() => setSettingsOpen(false)} onSelect={selectProvider} />
+      )}
       {reviewOpen && review && reviewServices ? (
         <ReviewWorkspace batch={review} exportMode={exportMode} services={reviewServices} skipReview={skipReview}
           readScan={async (pageId, original) => {
@@ -263,11 +294,13 @@ export function App({ services, pickFiles, pageProcessor, regionDetector, provid
       ) : editor?.mode === 'drawings' && editing && source && corrected && regionDetector ? (
         <DrawingWorkspace key={editing.id} page={corrected.page} source={corrected.preview} fileName={source.sourceInput.fileName}
           savedBoxes={editing.drawingBoxes} savedRegions={corrected.regions} detector={regionDetector} imageLoader={services.imageLoader}
+          layoutModel={layoutModel} onOpenModelSettings={regionDetector.suggestDrawingBoxes ? () => setSettingsOpen(true) : undefined}
+          isTwoPageSpread={editing.isTwoPageSpread}
           onCancel={() => setEditor(undefined)} onApply={(boxes, regions) => saveDrawingBoxes(editing.id, boxes, regions)} />
       ) : (
         <>
           <IngestDropzone busy={busy || running} pickFiles={pickFiles} onImport={(files) => { void importFiles(files); }} />
-          {busy && <p role="status" className="text-sm text-slate-600">Importing pages…</p>}
+          {busy && <p role="status" className="text-sm text-slate-600">{pageProcessor ? 'Importing and cropping pages…' : 'Importing pages…'}</p>}
           {errors.length > 0 && (
             <ul role="alert" className="space-y-1 rounded-lg bg-red-50 p-3 text-sm text-red-900">
               {errors.map((error, index) => <li key={index} dir="auto">{error}</li>)}
@@ -295,7 +328,7 @@ export function App({ services, pickFiles, pageProcessor, regionDetector, provid
               <h2 id="transcription-title" className="text-lg font-semibold">Transcription</h2>
               {selection
                 ? <p className="break-words text-sm text-slate-700" dir="auto">{providerNames[selection.profile.kind]} · {selection.config.modelId} · {selection.profile.baseUrl}</p>
-                : <p className="text-sm text-slate-600">Choose a vision model in Provider settings.</p>}
+                : <p className="text-sm text-slate-600">Choose a vision model in Model settings.</p>}
               {!allCropped && <p className="text-sm text-slate-600">Apply a crop to each page before transcribing. Mark drawings to keep them as images.</p>}
               {!review && (
                 <div className="flex flex-wrap items-end gap-3">

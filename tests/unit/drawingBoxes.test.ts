@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { boxesOverlap, drawingBoxFromPoints, reindexDrawingBoxes, validateDrawingBoxes } from '../../src/core/region/drawingBoxes';
+import {
+  appendDrawingSuggestions, appendInkRegions, boxesOverlap, drawingBoxFromInkRegion, drawingBoxFromPoints,
+  reindexDrawingBoxes, validateDrawingBoxes,
+} from '../../src/core/region/drawingBoxes';
 import type { DrawingBox } from '../../src/core/types';
 
 const first: DrawingBox = { id: 'a', index: 1, x: 0, y: 0, width: 15, height: 20 };
@@ -31,5 +34,28 @@ describe('drawing box geometry', () => {
     expect(reindexed).toEqual([{ ...second, index: 1 }]);
     expect(() => validateDrawingBoxes(reindexed, 35, 20)).not.toThrow();
     expect(second.index).toBe(2);
+  });
+
+  it('keeps manual boxes and appends only disjoint suggestions with new indices', () => {
+    const duplicate = { ...first, id: 'duplicate' };
+    const third = { ...second, id: 'third', x: 35 };
+    const draft = appendDrawingSuggestions([first], [duplicate, { ...second, index: 1 }, third]);
+    expect(draft).toEqual([first, second, { ...third, index: 3 }]);
+    expect(draft[0]).toBe(first);
+  });
+
+  it('converts non-overlapping ink regions into clamped drawing boxes', () => {
+    const clamped = drawingBoxFromInkRegion({ kind: 'drawing', x: -2.4, y: 1.2, width: 10.8, height: 12.2 }, 1, 20, 20);
+    expect(clamped).toMatchObject({ index: 1, x: 0, y: 1, width: 8, height: 12 });
+    expect(drawingBoxFromInkRegion({ kind: 'drawing', x: 1, y: 1, width: 0.2, height: 5 }, 1, 20, 20)).toBeUndefined();
+
+    const merged = appendInkRegions([first], [
+      { kind: 'drawing', x: 5, y: 5, width: 20, height: 10 },
+      { kind: 'drawing', x: 16, y: 2, width: 8, height: 8 },
+      { kind: 'drawing', x: 18, y: 4, width: 4, height: 4 },
+    ], 40, 40);
+    expect(merged).toHaveLength(2);
+    expect(merged[0]).toBe(first);
+    expect(merged[1]).toMatchObject({ index: 2, x: 16, y: 2, width: 8, height: 8 });
   });
 });

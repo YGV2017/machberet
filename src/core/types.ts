@@ -67,6 +67,7 @@ export interface PageItem {
 export type ProviderKind = 'local_ollama' | 'local_llamacpp' | 'openrouter' | 'openai_compat';
 export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high';
 export type SpreadDirection = 'auto' | 'rtl_spread' | 'ltr_spread';
+export type BoxDetectionMode = 'opencv' | 'vlm' | 'layout';
 
 export interface VisionProvider {
   readonly id: string;
@@ -82,6 +83,7 @@ export interface ModelCapabilities {
   readonly thinkingLevels?: readonly ThinkingLevel[];
   readonly thinkingStyle?: 'openai_effort' | 'openrouter_reasoning' | 'ollama_think' | 'anthropic_budget' | 'none';
   readonly supportsTemperature: boolean;
+  readonly supportsBoxProposal?: boolean;
   readonly maxRecommendedImagePx: number;
 }
 
@@ -103,6 +105,7 @@ export interface VisionRequestOptions {
 
 export interface ProviderConfig extends Omit<VisionRequestOptions, 'isTwoPageSpread' | 'drawingRefs' | 'previousPageTailMarkdown'> {
   readonly providerId: string;
+  readonly boxDetectionMode?: BoxDetectionMode;
 }
 
 export interface VisionUsage {

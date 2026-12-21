@@ -34,9 +34,13 @@ function pdfAssets(): Plugin {
         const source = await readAsset(path);
         this.emitFile({ type: 'asset', fileName: `pdfjs/${file}`, source });
       }
-      for (const pkg of ['exifreader', 'pdfjs-dist', 'ml-matrix', 'is-any-array', 'ml-array-rescale', 'ml-array-max', 'ml-array-min']) {
+      for (const pkg of ['exifreader', 'pdfjs-dist', 'ml-matrix', 'is-any-array', 'ml-array-rescale', 'ml-array-max', 'ml-array-min', '@quannqit/doc-scanner']) {
         const source = await readFile(new URL(`./node_modules/${pkg}/LICENSE`, import.meta.url));
         this.emitFile({ type: 'asset', fileName: `licenses/${pkg}.txt`, source });
+      }
+      for (const file of ['ONNXRuntime-MIT.txt', 'ONNXRuntime-ThirdPartyNotices.txt']) {
+        const source = await readFile(new URL(`./src/assets/licenses/${file}`, import.meta.url));
+        this.emitFile({ type: 'asset', fileName: `licenses/${file}`, source });
       }
     },
   };

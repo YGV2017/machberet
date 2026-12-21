@@ -1,9 +1,11 @@
 import { useRef, useState, type PointerEvent } from 'react';
+import type { InkRegion } from '../../core/region/IRegionDetector';
 import type { ImagePreview } from '../../core/ingest/IImageLoader';
 import { drawingBoxFromPoints } from '../../core/region/drawingBoxes';
 import type { DrawingBox, Point2D } from '../../core/types';
 
 interface Props {
+  readonly ink?: readonly InkRegion[];
   readonly source: ImagePreview;
   readonly width: number;
   readonly height: number;
@@ -11,6 +13,7 @@ interface Props {
   readonly selectedId?: string;
   readonly disabled: boolean;
   readonly onSelect: (id: string) => void;
+  readonly onSelectInk?: (region: InkRegion) => void;
   readonly onEdit: (box: DrawingBox) => void;
 }
 
@@ -33,7 +36,7 @@ function cornerPoint(box: DrawingBox, corner: Corner): Point2D {
   return { x: box.x + box.width, y: box.y + box.height };
 }
 
-export function DrawingBoxCanvas({ source, width, height, boxes, selectedId, disabled, onSelect, onEdit }: Props) {
+export function DrawingBoxCanvas({ ink, source, width, height, boxes, selectedId, disabled, onSelect, onSelectInk, onEdit }: Props) {
   const surface = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture>(null);
   const [draft, setDraft] = useState<DrawingBox>();
@@ -80,7 +83,7 @@ export function DrawingBoxCanvas({ source, width, height, boxes, selectedId, dis
     setDraft(undefined);
   }
 
-  function position(box: DrawingBox) {
+  function position(box: Pick<DrawingBox, 'x' | 'y' | 'width' | 'height'>) {
     return { left: `${box.x / width * 100}%`, top: `${box.y / height * 100}%`,
       width: `${box.width / width * 100}%`, height: `${box.height / height * 100}%` };
   }
@@ -92,6 +95,20 @@ export function DrawingBoxCanvas({ source, width, height, boxes, selectedId, dis
         onPointerDown={(event) => start(event)} onPointerMove={(event) => update(event, false)}
         onPointerUp={(event) => update(event, true)} onPointerCancel={cancel} onLostPointerCapture={cancel}>
         <img src={source.url} alt="Corrected page for drawing boxes" draggable={false} className="absolute inset-0 h-full w-full" />
+        {ink?.map((region, index) => {
+          const style = region.kind === 'writing' ? 'border-blue-600 bg-blue-500/10 hover:bg-blue-500/20'
+            : region.kind === 'drawing' ? 'border-green-700 bg-green-500/10 hover:bg-green-500/25'
+              : 'border-dashed border-orange-600 bg-orange-400/10 hover:bg-orange-400/20';
+          return onSelectInk ? (
+            <button key={index} type="button" disabled={disabled}
+              aria-label={`Add possible ${region.kind} ${index + 1} as drawing box`} style={position(region)}
+              className={`absolute cursor-pointer border-2 ${style}`}
+              onPointerDown={(event) => event.stopPropagation()} onClick={() => onSelectInk(region)} />
+          ) : (
+            <span key={index} role="img" aria-label={`Possible ${region.kind}`} style={position(region)}
+              className={`pointer-events-none absolute border-2 ${style}`} />
+          );
+        })}
         {boxes.map((box) => (
           <button key={box.id} type="button" aria-label={`Select Drawing ${box.index} on page`}
             aria-pressed={selectedId === box.id} disabled={disabled} style={position(box)}

@@ -25,7 +25,8 @@ export function CropWorkspace({ page, savedQuad, savedMode, hasDrawingBoxes, pro
   const [quad, setQuad] = useState(() => savedQuad ?? fullImageQuad(page.width, page.height));
   const [mode, setMode] = useState<EnhanceMode>(savedMode ?? 'original');
   const [preview, setPreview] = useState<ImagePreview>();
-  const [busy, setBusy] = useState<'preview' | 'apply'>();
+  const [busy, setBusy] = useState<'preview' | 'apply' | 'detect'>();
+  const [suggested, setSuggested] = useState(false);
   const [error, setError] = useState<string>();
   const previewResource = useRef<ImagePreview>(undefined);
   const request = useRef<AbortController>(null);
@@ -49,11 +50,12 @@ export function CropWorkspace({ page, savedQuad, savedMode, hasDrawingBoxes, pro
 
   function changeQuad(next: PageQuad) {
     setQuad(next);
+    setSuggested(false);
     replacePreview();
     setError(undefined);
   }
 
-  async function runCrop(action: 'preview' | 'apply') {
+  async function runCrop(action: 'preview' | 'apply' | 'detect') {
     if (request.current) return;
     if (action === 'apply' && matchesSavedCrop) {
       onCancel();
@@ -63,9 +65,22 @@ export function CropWorkspace({ page, savedQuad, savedMode, hasDrawingBoxes, pro
     const { signal } = controller;
     request.current = controller;
     setBusy(action);
+    setSuggested(false);
     setError(undefined);
     try {
       const bytes = new Uint8Array(await page.image.arrayBuffer());
+      signal.throwIfAborted();
+      if (action === 'detect') {
+        const next = await processor.detectPageBoundary?.(bytes, quad.isTwoPageSpread, signal);
+        signal.throwIfAborted();
+        if (next) {
+          changeQuad(next);
+          setSuggested(true);
+        } else {
+          setError('Could not find a clear boundary. Drag the corners to the paper edges.');
+        }
+        return;
+      }
       const warped = await processor.warpAndNormalize(bytes, quad, {
         enhanceMode: mode, maxLongEdgePx: action === 'preview' ? 512 : undefined,
       }, signal);
@@ -84,7 +99,9 @@ export function CropWorkspace({ page, savedQuad, savedMode, hasDrawingBoxes, pro
         }
       }
     } catch (error) {
-      if (!signal.aborted) setError(error instanceof Error ? error.message : 'Could not correct this page.');
+      if (!signal.aborted) setError(action === 'detect'
+        ? 'Corner detection failed. You can still drag the corners manually.'
+        : error instanceof Error ? error.message : 'Could not correct this page.');
     } finally {
       request.current = null;
       if (!signal.aborted) setBusy(undefined);
@@ -111,6 +128,11 @@ export function CropWorkspace({ page, savedQuad, savedMode, hasDrawingBoxes, pro
         )}
       </div>
       <div className="flex flex-wrap items-center gap-3">
+        {processor.detectPageBoundary && (
+          <button type="button" className={outline} disabled={Boolean(busy)} onClick={() => { void runCrop('detect'); }}>
+            Auto-detect corners
+          </button>
+        )}
         <button type="button" className={outline} disabled={Boolean(busy)}
           onClick={() => changeQuad(fullImageQuad(page.width, page.height, quad.isTwoPageSpread))}>
           Reset corners
@@ -137,7 +159,10 @@ export function CropWorkspace({ page, savedQuad, savedMode, hasDrawingBoxes, pro
           </select>
         </label>
       </div>
-      {busy && <p role="status" className="text-sm text-slate-600">{busy === 'preview' ? 'Preparing preview…' : 'Applying crop…'}</p>}
+      {busy && <p role="status" className="text-sm text-slate-600">
+        {{ detect: 'Finding corners…', preview: 'Preparing preview…', apply: 'Applying crop…' }[busy]}
+      </p>}
+      {suggested && <p role="status" className="text-sm text-slate-700">Corners suggested. Check the edges before applying.</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{error}</p>}
       {hasDrawingBoxes && !matchesSavedCrop && <p className="text-sm text-slate-700">Applying this crop clears the saved drawing boxes.</p>}
       <div className="flex flex-wrap gap-2">

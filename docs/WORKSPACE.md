@@ -20,6 +20,10 @@ The importer compares SHA-256 digests within the current batch before decoding. 
 
 ## Perspective correction
 
+For an optional starting crop, select **Crop**, check **Two-page spread** if both leaves should stay together, then choose **Auto-detect corners**. Check all four handles before applying. **Reset corners** returns to the full image. **Cancel** discards the draft. If detection fails or finds no clear outline, you can continue with the current handles and preview.
+
+The image worker loads the [detector](./DEPENDENCY_LICENSES.md#phase-5-corner-detection) only on request. It decodes a single EXIF-oriented image, reads at most 1000 pixels on the longer side, releases the bitmap and canvas, then maps the proposed corners back to the source dimensions. The adapter requires at least 0.6 mean edge support and a clockwise, convex, in-bounds boundary. Spread mode declines portrait proposals to avoid selecting one leaf. These are heuristics. Low contrast, a strong vertical fold, or a tall spread can require manual placement. The worker terminates after each request, including failures and cancellation.
+
 Select **Crop** on an imported page, drag the four corners to the paper edges, and choose **Preview crop** or **Apply crop**. Use arrow keys to move a focused corner and hold Shift for a larger step. Toggle **Two-page spread** to keep both notebook pages together at a higher resolution limit. **Apply crop** saves the corrected PNG and replaces the thumbnail. Reopening the crop shows the original image and restores the saved corners and appearance setting.
 
 `HomographyProcessor` transfers one encoded image to a Web Worker per request. The worker decodes with EXIF orientation, crops to the quadrilateral's bounding rectangle for readback, and uses the four labeled corners to solve the inverse mapping with `ml-matrix`. It samples using bilinear interpolation and writes a PNG. The long-edge limits are 512 pixels for previews, 2400 for single-page output, 3200 for spreads, and 3600 for the worker's source readback. The two cleanup presets use global contrast and a black-and-white threshold. The worker closes its decoded bitmap and clears its canvas buffers. Closing the crop editor cancels active work and releases the preview.
@@ -29,6 +33,10 @@ The inherited `perspective-transform` package was replaced after the reuse check
 ## Drawing boxes and masks
 
 After applying a crop, select **Mark drawings**. Drag a box around each drawing. Select a box on the page or in the list, then drag either corner handle to resize it. Focused resize handles also accept arrow keys, with Shift for a larger step. Use **Remove** to delete a box. Boxes can share an edge. Removing one closes the gap in page-local numbering.
+
+For local suggestions, get the [PP-DocLayout-S ONNX file](https://huggingface.co/stefanj0/PP-DocLayout-S-ONNX/resolve/7e851b9e5ad66613d7318a3213ab3336ebe0a514/pp_doclayout_s.onnx). Enable **Two-page spread** when cropping an open notebook. In **Mark drawings**, choose the downloaded model and select **Suggest drawing boxes**. The choice is available until you close or reload the app.
+
+The model looks for pictures and charts on the corrected page. On a spread, it runs once per half and maps each proposal back to the shared page. Check that each box covers the drawing and leaves adjacent writing visible. Suggestions that overlap existing boxes are skipped. Use manual placement for drawings across the fold and for areas the model misses. The page and checkpoint stay on the device. **Cancel** ends any running detection and discards the draft.
 
 Choose **Preview mask** to inspect the framed `[DRAWING_N]` placeholders. If a box is too small to fit its label, enlarge it and retry. **Save drawing boxes** keeps the masked PNG and the original drawing crops in the batch. Pages without drawings can be saved with zero boxes. **Cancel** discards edits made since opening the editor. Applying a changed crop clears its saved boxes and generated images.
 
@@ -109,3 +117,8 @@ Set `$env:MACHBERET_TEST_BROWSER_CHANNEL = 'msedge'` before `npm run test:browse
 To build the Windows NSIS installer, run `npm run tauri -- build --bundles nsis -- --locked` on Windows. For the Debian package, run `npm run tauri -- build --bundles deb -- --locked` on Linux. Look under `src-tauri/target/release/bundle/` for the package. Add `--debug` before `--bundles` for a local debug package under `src-tauri/target/debug/bundle/`.
 
 Run `cargo deny --locked check licenses` from `src-tauri` with `cargo-deny` installed. The npm audit covers the complete lockfile, including CI and build tools. The Rust audit covers the Windows and Linux dependency graphs, including development dependencies. Both gates enforce the allowlist in `AGENTS.md` and the approved versions in [Dependency license audit](./DEPENDENCY_LICENSES.md).
+
+### Preview regions (experimental)
+After applying a crop, open **Mark drawings → Preview regions**. Local contrast and connected cells estimate writing (blue), drawings (green) and uncertain areas (dashed orange). Hide regions to compare with the scan. These estimates never affect saved boxes, masks or exports. Mark and save drawings separately. Each leaf uses a maximum 960 px working edge and displays up to 100 areas. Faint strokes can disappear, grid lines can connect unrelated marks and drawings crossing the fold can split.
+
+Preview regions starts grouped. Use Show fragments / Show groups when links exist. Grouping runs separately per leaf. It links nearly identical boxes, short gaps between aligned drawing fragments, and contained labels of any kind. Faint writing beside a sketch keeps its own label, and very large combined outlines stay separate. Partial overlaps can remain separate. The toggle reuses the same detections without reprocessing. The 100-area limit applies before grouping.

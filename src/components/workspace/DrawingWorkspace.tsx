@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IImageLoader, ImagePreview } from '../../core/ingest/IImageLoader';
-import type { IRegionDetector, PreparedRegions } from '../../core/region/IRegionDetector';
-import { reindexDrawingBoxes, validateDrawingBoxes } from '../../core/region/drawingBoxes';
+import type { IRegionDetector, InkGroup, InkRegion, PreparedRegions } from '../../core/region/IRegionDetector';
+import {
+  appendDrawingSuggestions, appendInkRegions, reindexDrawingBoxes, validateDrawingBoxes,
+} from '../../core/region/drawingBoxes';
 import type { DrawingBox, WarpedPage } from '../../core/types';
 import { DrawingBoxCanvas } from './DrawingBoxCanvas';
 
@@ -13,6 +15,9 @@ interface Props {
   readonly savedRegions?: PreparedRegions;
   readonly detector: IRegionDetector;
   readonly imageLoader: IImageLoader;
+  readonly layoutModel?: File;
+  readonly onOpenModelSettings?: () => void;
+  readonly isTwoPageSpread: boolean;
   readonly onCancel: () => void;
   readonly onApply: (boxes: readonly DrawingBox[], preparedRegions: PreparedRegions) => void;
 }
@@ -20,12 +25,16 @@ interface Props {
 const buttonStyle = 'min-h-11 rounded-lg px-4 text-sm font-medium disabled:opacity-50';
 const outline = `${buttonStyle} border border-slate-300 enabled:hover:bg-slate-100`;
 
-export function DrawingWorkspace({ page, source, fileName, savedBoxes, savedRegions, detector, imageLoader, onCancel, onApply }: Props) {
+export function DrawingWorkspace({ page, source, fileName, savedBoxes, savedRegions, detector, imageLoader,
+  layoutModel, onOpenModelSettings, isTwoPageSpread, onCancel, onApply }: Props) {
   const [boxes, setBoxes] = useState(savedBoxes);
   const [selectedId, setSelectedId] = useState<string>();
   const [preview, setPreview] = useState<ImagePreview>();
-  const [busy, setBusy] = useState(false);
+  const [fragments, setFragments] = useState(false);
+  const [ink, setInk] = useState<readonly InkGroup[]>();
+  const [busy, setBusy] = useState<'prepare' | 'suggest' | 'ink'>();
   const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
   const request = useRef<AbortController>(null);
   const previewResource = useRef<ImagePreview>(undefined);
@@ -52,10 +61,13 @@ export function DrawingWorkspace({ page, source, fileName, savedBoxes, savedRegi
       setBoxes(next);
       setSelectedId(selection);
       setError(undefined);
+      setNotice(undefined);
       prepared.current = undefined;
       replacePreview();
+      return true;
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not edit the drawing box.');
+      return false;
     }
   }
 
@@ -66,14 +78,48 @@ export function DrawingWorkspace({ page, source, fileName, savedBoxes, savedRegi
     changeBoxes(next, box.id);
   }
 
-  async function prepare(action: 'preview' | 'save') {
+  const visibleInk = fragments ? ink?.flatMap((group) => group.members) : ink;
+  const visibleDrawings = visibleInk?.filter((region) => region.kind === 'drawing') ?? [];
+
+  function addInkRegions(regions: readonly InkRegion[]) {
+    const next = appendInkRegions(boxes, regions, width, height);
+    if (next.length === boxes.length) {
+      setNotice(regions.length === 1 ? 'This region overlaps an existing drawing box.' : 'No new non-overlapping drawing regions to add.');
+      return;
+    }
+    if (changeBoxes(next, next[boxes.length]?.id)) {
+      const added = next.length - boxes.length;
+      setNotice(`Added ${added} drawing ${added === 1 ? 'box' : 'boxes'}. Adjust if needed, then click Save drawing boxes.`);
+    }
+  }
+
+  async function run(action: 'preview' | 'save' | 'suggest' | 'ink') {
     if (request.current) return;
     const controller = new AbortController();
     const { signal } = controller;
     request.current = controller;
-    setBusy(true);
+    setBusy(action === 'ink' ? 'ink' : action === 'suggest' ? 'suggest' : 'prepare');
     setError(undefined);
+    setNotice(undefined);
     try {
+      if (action === 'ink') {
+        const result = await detector.previewInk?.(page, isTwoPageSpread, signal);
+        signal.throwIfAborted();
+        setFragments(false);
+        setInk(result);
+        return;
+      }
+      if (action === 'suggest') {
+        if (!layoutModel || !detector.suggestDrawingBoxes) return;
+        const suggestions = await detector.suggestDrawingBoxes(page, layoutModel, isTwoPageSpread, signal);
+        signal.throwIfAborted();
+        const next = appendDrawingSuggestions(boxes, suggestions);
+        if (next.length === boxes.length) setNotice('No additional drawing boxes found.');
+        else if (changeBoxes(next, next[boxes.length]?.id)) {
+          setNotice('Review the suggested boxes and check for nearby writing before saving.');
+        }
+        return;
+      }
       const regions = prepared.current ?? await detector.prepare(page, boxes, undefined, signal);
       signal.throwIfAborted();
       prepared.current = regions;
@@ -86,10 +132,11 @@ export function DrawingWorkspace({ page, source, fileName, savedBoxes, savedRegi
         else replacePreview(thumbnail);
       }
     } catch (error) {
-      if (!signal.aborted) setError(error instanceof Error ? error.message : 'Could not prepare these drawings.');
+      if (!signal.aborted) setError(error instanceof Error ? error.message : action === 'suggest'
+        ? 'Could not suggest drawing boxes.' : 'Could not prepare these drawings.');
     } finally {
       request.current = null;
-      if (!signal.aborted) setBusy(false);
+      if (!signal.aborted) setBusy(undefined);
     }
   }
 
@@ -101,9 +148,31 @@ export function DrawingWorkspace({ page, source, fileName, savedBoxes, savedRegi
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="min-w-0 space-y-2">
-          <p className="text-sm text-slate-700">Drag over a drawing to box it. Select a box to resize it with its handles.</p>
-          <DrawingBoxCanvas source={source} width={width} height={height} boxes={boxes} selectedId={selectedId}
-            disabled={busy} onSelect={setSelectedId} onEdit={editBox} />
+          <p className="text-sm text-slate-700">Drag over a drawing to box it, or preview regions to click and add them as masks.</p>
+          <div className="flex flex-wrap gap-2">
+            {detector.previewInk && (
+              <button type="button" className={outline} disabled={Boolean(busy)} aria-pressed={Boolean(ink)}
+                onClick={() => ink ? setInk(undefined) : void run('ink')}>
+                {ink ? 'Hide regions' : 'Preview regions'}
+              </button>
+            )}
+            {ink && ink.some(group => group.members.length > 1) && (
+              <button type="button" className={outline} aria-pressed={fragments} onClick={() => setFragments(!fragments)}>
+                {fragments ? 'Show groups' : 'Show fragments'}
+              </button>
+            )}
+            {visibleDrawings.length > 0 && (
+              <button type="button" className={outline} disabled={Boolean(busy)} onClick={() => addInkRegions(visibleDrawings)}>
+                Select detected drawings
+              </button>
+            )}
+          </div>
+          {ink && <p role="status" className="text-sm">
+            {ink.length ? 'Blue = writing, green = drawing, orange = uncertain. Click any region to add it as a mask.'
+              : 'No distinct regions found. Mark drawings manually.'}
+          </p>}
+          <DrawingBoxCanvas ink={visibleInk} source={source} width={width} height={height} boxes={boxes} selectedId={selectedId}
+            disabled={Boolean(busy)} onSelect={setSelectedId} onSelectInk={(region) => addInkRegions([region])} onEdit={editBox} />
         </div>
         <div className="min-w-0 space-y-3">
           {boxes.length > 0 && (
@@ -111,10 +180,10 @@ export function DrawingWorkspace({ page, source, fileName, savedBoxes, savedRegi
               {boxes.map((box) => (
                 <li key={box.id} className="flex flex-wrap items-center gap-2">
                   <button type="button" className={`${outline} aria-pressed:border-teal-700 aria-pressed:bg-teal-50`}
-                    aria-pressed={selectedId === box.id} disabled={busy} onClick={() => setSelectedId(box.id)}>
+                    aria-pressed={selectedId === box.id} disabled={Boolean(busy)} onClick={() => setSelectedId(box.id)}>
                     Drawing {box.index}
                   </button>
-                  <button type="button" className={outline} aria-label={`Remove Drawing ${box.index}`} disabled={busy}
+                  <button type="button" className={outline} aria-label={`Remove Drawing ${box.index}`} disabled={Boolean(busy)}
                     onClick={() => changeBoxes(reindexDrawingBoxes(boxes.filter(({ id }) => id !== box.id)),
                       selectedId === box.id ? undefined : selectedId)}>
                     Remove
@@ -131,14 +200,31 @@ export function DrawingWorkspace({ page, source, fileName, savedBoxes, savedRegi
           )}
         </div>
       </div>
-      {busy && <p role="status" className="text-sm text-slate-600">Preparing drawing regions…</p>}
+      {detector.suggestDrawingBoxes && (
+        <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={outline} disabled={Boolean(busy) || !layoutModel}
+              onClick={() => { void run('suggest'); }}>Suggest drawing boxes</button>
+            {onOpenModelSettings && (
+              <button type="button" className={outline} disabled={Boolean(busy)} onClick={onOpenModelSettings}>
+                Model settings
+              </button>
+            )}
+          </div>
+          <p dir="auto" className="break-all text-sm text-slate-600">
+            {layoutModel ? `Drawing model: ${layoutModel.name}` : 'No drawing model selected. Choose a local PP-DocLayout-S .onnx file in Model settings, or use Preview regions.'}
+          </p>
+        </div>
+      )}
+      {busy && <p role="status" className="text-sm text-slate-600">{busy === 'ink' ? 'Finding regions…' : busy === 'suggest' ? 'Finding drawings…' : 'Preparing drawing regions…'}</p>}
+      {notice && <p role="status" className="text-sm text-slate-600">{notice}</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className={outline} onClick={() => { request.current?.abort(); onCancel(); }}>Cancel</button>
-        <button type="button" className={outline} disabled={busy}
-          onClick={() => { void prepare('preview'); }}>Preview mask</button>
-        <button type="button" disabled={busy} className={`${buttonStyle} bg-teal-700 text-white enabled:hover:bg-teal-800`}
-          onClick={() => { void prepare('save'); }}>Save drawing boxes</button>
+        <button type="button" className={outline} disabled={Boolean(busy)}
+          onClick={() => { void run('preview'); }}>Preview mask</button>
+        <button type="button" disabled={Boolean(busy)} className={`${buttonStyle} bg-teal-700 text-white enabled:hover:bg-teal-800`}
+          onClick={() => { void run('save'); }}>Save drawing boxes</button>
       </div>
     </section>
   );

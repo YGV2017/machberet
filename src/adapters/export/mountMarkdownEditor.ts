@@ -1,8 +1,8 @@
 import { markdown } from '@codemirror/lang-markdown';
 import { Decoration, EditorView } from '@codemirror/view';
+import { Range } from '@codemirror/state';
 import { basicSetup } from 'codemirror';
-
-const autoDirectionLine = Decoration.line({ attributes: { dir: 'auto' } });
+import { detectBlockDirection } from '../../core/bidi/blockDirection';
 
 export function mountMarkdownEditor(host: HTMLElement, text: string, onChange: (text: string) => void) {
   const editor = new EditorView({
@@ -16,8 +16,12 @@ export function mountMarkdownEditor(host: HTMLElement, text: string, onChange: (
       EditorView.decorations.of(({ state, viewport }) => {
         const first = state.doc.lineAt(viewport.from).number;
         const last = state.doc.lineAt(viewport.to).number;
-        return Decoration.set(Array.from({ length: last - first + 1 }, (_, index) =>
-          autoDirectionLine.range(state.doc.line(first + index).from)));
+        const decorations: Range<Decoration>[] = [];
+        for (let i = first; i <= last; i += 1) {
+          const line = state.doc.line(i);
+          decorations.push(Decoration.line({ attributes: { dir: detectBlockDirection(line.text) } }).range(line.from));
+        }
+        return Decoration.set(decorations);
       }),
       EditorView.contentAttributes.of({ 'aria-label': 'Markdown editor', spellcheck: 'false' }),
       EditorView.theme({

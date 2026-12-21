@@ -4,7 +4,7 @@ import { App } from './App';
 import { HomographyProcessor } from './adapters/image/HomographyProcessor';
 import { ImageLoader } from './adapters/ingest/ImageLoader';
 import { nativeFilePicker } from './adapters/ingest/TauriFilePicker';
-import { ManualBoxDetector } from './adapters/region/ManualBoxDetector';
+import { AutoLayoutDetector } from './adapters/region/AutoLayoutDetector';
 import { resolveDrawingMarkers } from './adapters/vision/markdownMarkerResolver';
 import { ProviderRegistry } from './adapters/vision/ProviderRegistry';
 import type { IngestionServices } from './core/ingest/ingestSource';
@@ -34,7 +34,7 @@ if (!container) {
 createRoot(container).render(
   <StrictMode>
     <App services={services} pickFiles={nativeFilePicker()} pageProcessor={new HomographyProcessor()}
-      regionDetector={new ManualBoxDetector()} providerRegistry={providerRegistry}
+      regionDetector={new AutoLayoutDetector()} providerRegistry={providerRegistry}
       resolveMarkers={resolveDrawingMarkers} loadReviewServices={loadReviewServices} />
   </StrictMode>,
 );

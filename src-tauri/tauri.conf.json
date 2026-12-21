@@ -31,6 +31,9 @@
       "../LICENSE": "licenses/Machberet.txt",
       "../NOTICE": "licenses/NOTICE.txt",
       "../src/assets/fonts/OFL.txt": "licenses/NotoSansHebrew-OFL.txt",
+      "../src/assets/licenses/doc-scanner-MIT.txt": "licenses/doc-scanner-MIT.txt",
+      "../src/assets/licenses/ONNXRuntime-MIT.txt": "licenses/ONNXRuntime-MIT.txt",
+      "../src/assets/licenses/ONNXRuntime-ThirdPartyNotices.txt": "licenses/ONNXRuntime-ThirdPartyNotices.txt",
       "../src/assets/licenses/React-pdf-MIT.txt": "licenses/React-pdf-MIT.txt",
       "../src/assets/licenses/Yoga-MIT.txt": "licenses/Yoga-MIT.txt"
     }

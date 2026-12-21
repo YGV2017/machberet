@@ -5,8 +5,11 @@ import {
 } from '../../core/vision/IProviderRegistry';
 
 interface Props {
-  readonly registry: IProviderRegistry;
+  readonly registry?: IProviderRegistry;
   readonly selection?: ProviderSelection;
+  readonly layoutModel?: File;
+  readonly onSelectLayoutModel?: (file: File) => void;
+  readonly onClearLayoutModel?: () => void;
   readonly onClose: () => void;
   readonly onSelect: (selection: ProviderSelection) => void;
 }
@@ -15,8 +18,10 @@ const field = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 
 const button = 'min-h-11 rounded-lg border border-slate-300 px-3 font-medium enabled:hover:bg-slate-100 disabled:opacity-50';
 const levelLabels: Record<ThinkingLevel, string> = { off: 'Off', low: 'Low', medium: 'Medium', high: 'High' };
 
-export function ProviderSettingsModal({ registry, selection, onClose, onSelect }: Props) {
-  const [profile, setProfile] = useState(() => selection?.profile ?? registry.getProfile('local_ollama'));
+export function ProviderSettingsModal({
+  registry, selection, layoutModel, onSelectLayoutModel, onClearLayoutModel, onClose, onSelect,
+}: Props) {
+  const [profile, setProfile] = useState(() => selection?.profile ?? registry?.getProfile('local_ollama'));
   const [models, setModels] = useState<readonly VisionModel[]>([]);
   const [modelId, setModelId] = useState(selection?.config.modelId ?? '');
   const [manualVision, setManualVision] = useState(Boolean(selection?.profile.manualVisionModel));
@@ -31,10 +36,10 @@ export function ProviderSettingsModal({ registry, selection, onClose, onSelect }
   const keyInput = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController>(null);
   const chosen = models.find(({ id }) => id === modelId);
-  const supportsVision = chosen?.capabilities.supportsVision || (chosen && profile.kind === 'openai_compat' && manualVision);
+  const supportsVision = chosen?.capabilities.supportsVision || (chosen && profile?.kind === 'openai_compat' && manualVision);
   const levels = chosen?.capabilities.thinkingLevels ?? (Object.keys(levelLabels) as ThinkingLevel[]);
   const selectedLevel = thinking && levels.includes(thinking) ? thinking : '';
-  const canSelect = !busy && supportsVision && (profile.kind !== 'openrouter' || hasKey === true);
+  const canSelect = Boolean(registry && profile) && !busy && supportsVision && (profile?.kind !== 'openrouter' || hasKey === true);
 
   useEffect(() => {
     const element = dialog.current;
@@ -43,6 +48,7 @@ export function ProviderSettingsModal({ registry, selection, onClose, onSelect }
   }, []);
 
   useEffect(() => {
+    if (!registry || !profile) return;
     let current = true;
     void (async () => {
       try {
@@ -53,7 +59,7 @@ export function ProviderSettingsModal({ registry, selection, onClose, onSelect }
       }
     })();
     return () => { current = false; };
-  }, [profile.kind, profile.baseUrl, registry]);
+  }, [profile, registry]);
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -66,7 +72,7 @@ export function ProviderSettingsModal({ registry, selection, onClose, onSelect }
   }
 
   async function perform(action: 'test' | 'save' | 'remove') {
-    if (request.current) return;
+    if (request.current || !registry || !profile) return;
     const controller = new AbortController();
     const { signal } = controller;
     request.current = controller;
@@ -108,10 +114,10 @@ export function ProviderSettingsModal({ registry, selection, onClose, onSelect }
       event.preventDefault();
       if (!busy) onClose();
     }} className="m-auto max-h-[92dvh] w-[calc(100%-2rem)] max-w-xl overflow-auto rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40 sm:p-7">
-      <h2 id="provider-settings-title" className="mb-4 text-xl font-semibold">Provider settings</h2>
+      <h2 id="provider-settings-title" className="mb-4 text-xl font-semibold">Model settings</h2>
       <form onSubmit={(event) => {
         event.preventDefault();
-        if (!chosen || !canSelect) return;
+        if (!profile || !chosen || !canSelect) return;
         onSelect({
           profile: { kind: profile.kind, baseUrl: profile.baseUrl,
             ...(manualVision && !chosen.capabilities.supportsVision && { manualVisionModel: chosen.id }) },
@@ -122,7 +128,8 @@ export function ProviderSettingsModal({ registry, selection, onClose, onSelect }
           },
         });
       }} className="space-y-4 text-sm">
-        <fieldset disabled={busy} className="space-y-3">
+        {registry && profile && <fieldset disabled={busy} className="space-y-3">
+          <legend className="text-base font-semibold text-slate-900">1. Transcription model (OCR / Vision)</legend>
           <label className="block space-y-1 font-medium">Provider
             <select className={field} value={profile.kind} onChange={(event) => {
               const kind = event.target.value as ProviderKind;
@@ -202,14 +209,37 @@ export function ProviderSettingsModal({ registry, selection, onClose, onSelect }
               )}
             </div>
           )}
-        </fieldset>
+        </fieldset>}
+        {onSelectLayoutModel && (
+          <section aria-labelledby="layout-model-title" className="space-y-2 border-t border-slate-200 pt-4">
+            <h3 id="layout-model-title" className="text-base font-semibold text-slate-900">2. Drawing detection model (optional, local)</h3>
+            <p className="text-slate-600">Separate PP-DocLayout-S <code>.onnx</code> file used inside Mark drawings. Leave empty to use offline Preview regions or manual boxes.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className={`${button} flex items-center focus-within:outline-2 ${busy ? 'opacity-50' : 'cursor-pointer'}`}>
+                {layoutModel ? 'Change PP-DocLayout-S model' : 'Choose PP-DocLayout-S model'}
+                <input type="file" className="sr-only" accept=".onnx" disabled={busy} onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  if (!file) return;
+                  onSelectLayoutModel(file);
+                  event.currentTarget.value = '';
+                }} />
+              </label>
+              {layoutModel && onClearLayoutModel && (
+                <button type="button" className={button} disabled={busy} onClick={onClearLayoutModel}>Remove model</button>
+              )}
+            </div>
+            {layoutModel && <p dir="auto" className="break-all text-slate-700">{layoutModel.name}</p>}
+          </section>
+        )}
         {busy && <p role="status" className="text-slate-600">Contacting the provider or credential store…</p>}
         {notice && <p role="status" className="text-teal-800">{notice}</p>}
         {error && <p role="alert" className="text-red-800">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className={button} disabled={busy} onClick={onClose}>Close</button>
-          <button type="submit" disabled={!canSelect}
-            className="min-h-11 rounded-lg bg-teal-800 px-4 font-medium text-white enabled:hover:bg-teal-900 disabled:opacity-50">Use model</button>
+          {registry && profile && (
+            <button type="submit" disabled={!canSelect}
+              className="min-h-11 rounded-lg bg-teal-800 px-4 font-medium text-white enabled:hover:bg-teal-900 disabled:opacity-50">Use model</button>
+          )}
         </div>
       </form>
     </dialog>

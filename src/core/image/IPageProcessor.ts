@@ -7,7 +7,8 @@ export interface PageWarpOptions {
 
 export interface IPageProcessor {
   readonly id: string;
-  detectPageBoundary?(image: ImageBitmap | Uint8Array, spreadHint?: boolean): Promise<PageQuad>;
+  /** Suggest an editable boundary in oriented source coordinates. Null leaves the current crop intact. */
+  detectPageBoundary?(image: ImageBitmap | Uint8Array, spreadHint?: boolean, signal?: AbortSignal): Promise<PageQuad | null>;
   warpAndNormalize(
     imageBytes: Uint8Array,
     quad: PageQuad,

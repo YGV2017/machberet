@@ -54,7 +54,14 @@ it('writes portable Obsidian files and embeds both PNGs in a single offline HTML
     const parsed = new DOMParser().parseFromString(html, 'text/html');
     expect(parsed.title).toBe(note.title);
     expect(parsed.querySelector('html')?.hasAttribute('dir')).toBe(false);
-    expect(parsed.querySelectorAll('h1[dir=auto], p[dir=auto], li[dir=auto], blockquote[dir=auto], td[dir=auto], table[dir=auto]').length).toBeGreaterThan(9);
+    expect(parsed.querySelector('h1')?.getAttribute('dir')).toBe('rtl');
+    expect(parsed.querySelector('li')?.getAttribute('dir')).toBe('rtl');
+    expect(parsed.querySelector('td')?.getAttribute('dir')).toBe('rtl');
+    expect(parsed.querySelector('table')?.getAttribute('dir')).toBe('auto');
+    const paragraphDirections = [...parsed.querySelectorAll('p')].map((p) => p.getAttribute('dir'));
+    expect(paragraphDirections).toContain('ltr');
+    expect(paragraphDirections).toContain('auto');
+    expect(paragraphDirections).not.toContain('rtl');
     expect(parsed.querySelector('td')?.textContent).toBe('נתון');
     expect(parsed.querySelectorAll('img')).toHaveLength(2);
     for (const img of parsed.querySelectorAll('img')) {
