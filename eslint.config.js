@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'src-tauri/target', 'coverage', 'node_modules', 'tmp', '.npm-cache'] },
+  { ignores: ['dist', 'src-tauri/target', 'coverage', 'node_modules', 'tmp', '.npm-cache', '.kilo'] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],

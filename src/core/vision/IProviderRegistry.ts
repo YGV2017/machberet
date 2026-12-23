@@ -1,4 +1,4 @@
-import type { ProviderConfig, ProviderKind, VisionModel } from '../types';
+import type { ProviderConfig, OnnxModelConfig, ProviderKind, VisionModel } from '../types';
 import type { IVisionProvider } from './IVisionProvider';
 
 export interface ProviderProfile {
@@ -17,6 +17,7 @@ export const providerNames: Record<ProviderKind, string> = {
   local_llamacpp: 'llama.cpp',
   openrouter: 'OpenRouter',
   openai_compat: 'OpenAI-compatible',
+  local_onnx: 'ONNX Runtime (local)',
 };
 
 export interface IProviderRegistry {
@@ -28,6 +29,7 @@ export interface IProviderRegistry {
   removeKey(profile: ProviderProfile): Promise<void>;
   listModels(profile: ProviderProfile, signal?: AbortSignal): Promise<readonly VisionModel[]>;
   connect(profile: ProviderProfile): Promise<IVisionProvider>;
+  registerOnnxModel?(id: string, bytes: Uint8Array, config: OnnxModelConfig): void;
 }
 
 export function providerErrorMessage(error: unknown): string {

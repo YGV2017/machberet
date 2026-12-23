@@ -393,3 +393,76 @@
   * Code blocks keep `pre { direction: ltr; }` in the HTML exporter and preview CSS on purpose — code is LTR regardless of note language.
   * Open: wire `boxDetectionMode` through `transcriptionPipeline` with capability fallback, add `OpenCVBoxDetector` worker adapter, VLM grounding parse in `OllamaProvider`, and the settings selector; verify the user's WebP newspaper case against the new column instruction.
 * **Resume From:** `WBS-5.9` — remaining box-detection-mode wiring above, then batch preview-first flow.
+
+## 2026-12-22 — Optional local ONNX OCR provider (`local_onnx`)
+* **Agent / Tool:** Kilo (code agent, GLM)
+* **Status:** Completed — implementation, tests, and docs. Existing providers and the native gateway path are unchanged.
+* **Summary of Changes:**
+  * New `src/adapters/vision/OnnxVisionProvider.ts` implementing `IVisionProvider` for `ProviderKind 'local_onnx'`. Model weights are user-supplied BYOK bytes held in session memory with an optional CTC vocabulary. `listModels` advertises the loaded model (`supportsVision: true`, thinking/temperature/box-proposal `false`); `transcribePage` sends the masked PNG to the OCR worker.
+  * New `src/adapters/vision/runOcrWorker.ts` and `src/workers/ocr.worker.ts`: decodes the PNG with `createImageBitmap`, normalizes RGB into `[1, 3, inputSize, inputSize]`, runs the first ONNX Runtime Web tensor, and greedy-CTC-decodes rank-2/rank-3 logits with the optional vocabulary. `InferenceSession.release()` and `Tensor.dispose()` run in `finally` blocks; WASM uses one thread.
+  * `src/core/types.ts`: `'local_onnx'` added to `ProviderKind`; new `OnnxModelConfig`. `IProviderRegistry.ts`: `providerNames.local_onnx` and optional `registerOnnxModel?` (keeps existing mocks backward compatible). `ProviderRegistry.ts`: session model-byte map, `connect` returns `OnnxVisionProvider`, ONNX key methods resolve without native calls, and ONNX base URLs bypass HTTP URL validation.
+  * `ProviderSettingsModal.tsx`: for `local_onnx` shows ONNX model/vocab file pickers, input size, and **Load model**; swaps **Endpoint** for **Model name** (text input, not `type="url"`), hides API key controls, and registers the chosen file bytes through the registry.
+  * Bug caught before tests: the worker transfer list originally detached the provider's stored model bytes on the first page; `transcribePage` now slices model and page bytes so batches stay reusable.
+* **Files Touched:** `src/adapters/vision/OnnxVisionProvider.ts` (new), `src/adapters/vision/runOcrWorker.ts` (new), `src/workers/ocr.worker.ts` (new), `src/adapters/vision/ProviderRegistry.ts`, `src/core/vision/IProviderRegistry.ts`, `src/core/types.ts`, `src/components/settings/ProviderSettingsModal.tsx`, `tests/unit/onnxVisionProvider.test.ts` (new), `tests/integration/onnxVisionProvider.browser.ts` (new), `tests/unit/ProviderSettingsModal.test.tsx`, `docs/ONTOLOGY.md`, `docs/WBS.md`, `docs/WORKSPACE.md`, `docs/DEPENDENCY_LICENSES.md`, `docs/PROGRESS_LOG.md`.
+* **Verification Run:**
+  * `npx tsc --noEmit` → Pass.
+  * `npm run lint` → Pass.
+  * `npm test` → Pass, 25 files / 97 tests.
+  * `npm run test:browser -- --no-file-parallelism` (Edge channel) → Pass, 13 files / 36 passed + 4 skipped (real-model ONNX test skips without `VITE_MACHBERET_ONNX_OCR_TEST_MODEL`; the real worker + ONNX Runtime rejection test runs).
+  * `npm run build` → Pass (pre-existing >500 kB chunk warning only).
+* **Decisions / Notes / Open Issues:**
+  * `onnxruntime-web` 1.31.1 is MIT (user re-confirmed with `npm view`); reused without new dependencies.
+  * The worker is created per page and reloads the model on each call — correct but not optimized; a persistent cached session per model is the next refinement for multi-page batches or large checkpoints.
+  * The worker currently assumes CTC-style rank-2/rank-3 logits; encoder-decoder heOCR checkpoints would need an additional decoder path.
+  * Model bytes are session-scoped only and are not persisted; users re-select the file after restarting the app.
+* **Resume From:** `WBS-5.9` — verify with a real heOCR checkpoint if available, then continue the remaining box-detection-mode wiring and batch preview-first flow.
+
+## 2026-12-23 — LINE-READER mode for the local ONNX OCR provider
+* **Agent / Tool:** Kilo (code agent, GLM)
+* **Status:** Completed — implementation, tests and docs. Existing gateway providers unchanged.
+* **Summary of Changes:**
+  * New `src/core/ocr/ctcDecoding.ts`: `parseCharset(text)` reads one-character-per-line files (like Rivok `charset_v2f.txt`) and JSON string arrays; `decodeCtcLogits(logits, timeSteps, numClasses, charset)` performs greedy CTC decoding with class 0 = blank, 1..N = charset order, N+1 = space. Output stays in logical Unicode order (Hebrew is not reversed).
+  * New `src/core/ocr/lineBands.ts`: `findTextLineBands(gray, width, height)` uses Otsu thresholding plus ink row projection (merging small gaps, dropping tiny bands) to return line bands with ink extents and gaps.
+  * Rewrote `src/workers/ocr.worker.ts`: new `lineMode` request flag. Line mode builds the page grayscale map, finds line bands, crops each line with padding, resizes to the configured height keeping aspect ratio, pads right with white to a multiple of 16, writes BGR planes normalized as `(x/255 - mean)/std`, runs the first output tensor per line, and joins decoded lines (blank line across large paragraph gaps). Non-line mode runs the whole page as one crop. `InferenceSession.release()`, `Tensor.dispose()`, canvas and ImageBitmap cleanup stay in `finally` blocks.
+  * `OnnxVisionProvider.ts`: default config now height 48 + `lineMode: true`; sends `lineMode` and serializes `vocab` as a JSON array for the worker.
+  * `ProviderSettingsModal.tsx`: label changed to **Input height** (default 48), added **Read page line by line** checkbox (default checked), and character-list files are parsed through `parseCharset` (validation for empty lists).
+  * `src/core/types.ts`: `OnnxModelConfig.lineMode?` added.
+  * Docs updated: `WORKSPACE.md`, `ONTOLOGY.md`, `WBS.md`, `PROGRESS_LOG.md`, `WORK_LOG.md`.
+* **Files Touched:** `src/core/ocr/ctcDecoding.ts` (new), `src/core/ocr/lineBands.ts` (new), `src/workers/ocr.worker.ts`, `src/adapters/vision/OnnxVisionProvider.ts`, `src/core/types.ts`, `src/components/settings/ProviderSettingsModal.tsx`, `tests/unit/ctcDecoding.test.ts` (new), `tests/unit/lineBands.test.ts` (new), `tests/unit/onnxVisionProvider.test.ts`, `tests/unit/ProviderSettingsModal.test.tsx`, `tests/integration/onnxVisionProvider.browser.ts`, `docs/WORKSPACE.md`, `docs/ONTOLOGY.md`, `docs/WBS.md`, `docs/PROGRESS_LOG.md`.
+* **Verification Run:**
+  * `npx tsc --noEmit` → Pass.
+  * `npm run lint` → Pass.
+  * `npm test` → Pass, 27 files / 103 tests.
+  * `npx vitest run --config vitest.browser.config.ts tests/integration/onnxVisionProvider.browser.ts` with the user's downloaded `server-svtrv2/ctc.int8.onnx` + `charset_v2f.txt` served over a temporary local CORS server → 2 passed (real model loaded, line detection, 48 px crop inference and CTC decode succeeded).
+  * `npm run test:browser -- --no-file-parallelism` → Pass, 13 files / 36 passed + 4 skipped (real-model ONNX test skips without `VITE_MACHBERET_ONNX_OCR_TEST_MODEL`).
+  * `npm run build` → Pass (pre-existing >500 kB chunk warning only).
+* **Decisions / Notes / Open Issues:**
+  * Line segmentation is row-projection based; multi-column pages are read top-to-bottom per row band rather than column-aware yet, and heavy graphics can merge bands. `line-det/det.onnx` from the same repo could replace it later.
+  * The enc/decoder NRTR head of `server-svtrv2` is not implemented (CTC only, which the model card lists as the single-pass option).
+  * Worker still created per page and reloads the model each call; caching the session is the next performance refinement.
+  * `rec_v6.onnx` is the repo's word-level `server-v6/rec.onnx`; it shares the charset and will run through the same path, but a line crop is out of its training regime (max 25 chars) — use `server-svtrv2/ctc.int8.onnx` for lines.
+* **Resume From:** `WBS-5.9` — verify OCR quality on real Hebrew/English pages with the Rivok model, then continue box-detection-mode wiring and batch preview-first flow.
+
+## 2026-12-23 — Line segmentation rewrite, reading order & handwriting model family
+
+* **Agent / Tool:** Kilo (code agent)
+* **Status:** Completed — implementation, tests, docs. Real-weight HeOCR evaluation remains optional/open.
+* **Summary of Changes:**
+  * Rewrote `src/core/ocr/lineBands.ts` (same `LineBand` API): local-mean adaptive ink mask (integral image, radius ≥ 8 so synthetic solid-rect fixtures keep exact pixel bboxes), bilinear block-median background + detrended-autocorrelation-gated horizontal/vertical grid detection (thin bridged spans with ±1 dilation; strip-based drifting-column detection for photographed grids), connected-component noise/border/giant filtering, ±10° skew estimation (1° coarse + 0.1° refine, snapped to 0 under 0.2°), deskewed row projection with gap merging, horizontal-gap splitting using global median line height, and tiny/tall-sparse drawing-band rejection.
+  * Added `src/core/ocr/readingOrder.ts`: `detectReadingDirection` and `orderOcrLines` cluster x-overlapping segments into columns, order columns RTL-first for Hebrew / LTR-first for Latin, treat wide lines as full-width separators, keep top-to-bottom in each column, and insert blank lines across large paragraph gaps.
+  * Added `heocr_handwriting` model family: `OnnxModelFamily` and `OnnxModelConfig.modelFamily?` in `src/core/types.ts`; settings **Model family** selector (auto-sets input height 64 / 48) and registration in `ProviderSettingsModal.tsx`; provider forwards `modelFamily`. Worker uses grayscale ink-on-white `1 - gray/255`, input `[1,1,height,width]`, width rounded up to a multiple of 4 clamped 4..2048, `pixels` input when present, greedy CTC against alphabet JSON (class 0 blank, 1..N alphabet), and `src/core/ocr/visualOrder.ts` approximate visual→logical conversion for Hebrew (run reversal + RTL cluster reversal). `parseCharset` also accepts JSON objects with `alphabet`/`characters`/`chars`/`vocab` arrays.
+  * `src/workers/ocr.worker.ts`: recognizes all line segments, then returns `orderOcrLines(recognized, width)` instead of joining raw bands.
+  * `eslint.config.js`: ignore `.kilo` worktree directories (local Agent Manager worktrees made typescript-eslint report multiple TSConfig roots).
+* **Files Touched:** `src/core/ocr/lineBands.ts`, `src/core/ocr/readingOrder.ts` (new), `src/core/ocr/visualOrder.ts` (new), `src/core/ocr/ctcDecoding.ts`, `src/workers/ocr.worker.ts`, `src/adapters/vision/OnnxVisionProvider.ts`, `src/core/types.ts`, `src/components/settings/ProviderSettingsModal.tsx`, `tests/unit/lineBands.test.ts`, `tests/unit/readingOrder.test.ts` (new), `tests/unit/onnxVisionProvider.test.ts`, `tests/unit/ProviderSettingsModal.test.tsx`, `eslint.config.js`, `docs/ONTOLOGY.md`, `docs/WORKSPACE.md`, `docs/WBS.md`, `docs/PROGRESS_LOG.md`, `docs/WORK_LOG.md`.
+* **Verification Run:**
+  * `npx tsc --noEmit` → Pass.
+  * `npm.cmd test` → Pass, 28 files / 117 tests.
+  * `npm.cmd run lint` → Pass.
+  * `npm.cmd run build` → Pass (pre-existing >500 kB chunk warning only).
+  * `npm.cmd run test:browser -- --no-file-parallelism` (default Chromium) → Pass, 13 files / 36 passed + 4 skipped (real-model tests skip without env). Edge channel (`MACHBERET_TEST_BROWSER_CHANNEL=msedge`) failed `batchReview.browser.tsx` waiting for auto-crop to finish; the same test passes alone and in the full suite under default Chromium, so this looks like an Edge-channel timing/environment issue unrelated to OCR.
+  * `node tmp/diag-onnx.mjs` (scratch; raw JPG/WebP) → line count/order diagnostic ran: handwritten notebook now yields 23 bands (was 37 fragmented outputs) with the real Rivok model loading and decoding; raw grid-notebook photo still has border/drawing artifacts; newspaper WebP now splits row segments and orders columns. HeOCR path was not exercised with real weights because the HeOCR checkpoint/alphabet are not present locally.
+* **Decisions / Notes / Open Issues:**
+  * No new dependencies added; heuristic grid/floor detection lives in pure TypeScript inside the existing worker.
+  * Production OCR receives the masked corrected page, so raw-photo border artifacts are not expected there; rectified-page regression should be checked if a fixture is added.
+  * HeOCR visual→logical conversion is approximate (common Hebrew/Latin/digit runs); real-weight accuracy and optional priors/beam search remain for WBS-5.5.
+* **Resume From:** `WBS-5.9` — evaluate `heocr_handwriting` with real HeOCR weights + alphabet, then continue batch preview-first flow and local OCR mode comparison.

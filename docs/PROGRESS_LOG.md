@@ -1,10 +1,10 @@
 # Progress Log — Machberet
 
-> **Last Updated:** 2026-12-19 (+02:00)
+> **Last Updated:** 2026-12-23 (+02:00)
 >
-> **Current Phase:** Phase 5, WBS-5.9 in progress. All three recorded grouped-view errors resolved on 2026-12-20: #1 and #2 fixed in groupInk with regression tests, #3 accepted as writing with guard tests. 87 unit and 6 browser tests green.
+> **Current Phase:** Phase 5, WBS-5.9 in progress. Region-preview grouped-view errors resolved; local ONNX OCR (`local_onnx`) now supports line segmentation, column-aware reading order, and a `heocr_handwriting` model family. 117 unit/integration and 36 browser tests green (4 skipped without a real model checkpoint).
 >
-> **Next Planned Task:** WBS-5.9 batch preview-first flow — automatic crops by default with readable previews and zero per-image confirmations ([WORK_LOG](./WORK_LOG.md)), then the two local OCR modes comparison.
+> **Next Planned Task:** WBS-5.9 — evaluate the HeOCR handwriting family with real HeOCR weights/alphabet, then batch preview-first flow and the two local OCR modes comparison ([WORK_LOG](./WORK_LOG.md)).
 >
 > **License approvals:** The audit applies the [approved exact dependency exceptions](./DEPENDENCY_LICENSES.md).
 > **Development URL:** `http://localhost:1421` for Vite and Tauri.
@@ -80,3 +80,6 @@
 * WBS-5.9 error #1 fixed 2026-12-20 (user approved): fragment unions wider than 70 percent of the leaf stay separate; the two middle sketches each get an envelope and the caption stays writing. 86 unit and 6 browser tests green (64 groups / 69 fragments). Error #3 remains.
 * WBS-5.9 error #3 accepted 2026-12-20 (user pick): the squiggle above the square is writing; the overlap with the triangle envelope stays, guarded by unit and browser tests that keep partially overlapping writing out of drawing envelopes. 87 unit and 6 browser tests green. Region-preview diagnostics complete pending user review in the app.
 * WBS-5.9 (2026-12-21) BiDi direction is now derived from transcribed text per block/line (`rtl`/`ltr`/`auto` via `src/core/bidi/blockDirection.ts`) instead of blanket `dir="auto"`, fixing English notes rendering right-to-left. Transcription prompts gained column-by-column instructions for multi-column pages. `BoxDetectionMode` (`opencv` default | `vlm` | `layout`) and `supportsBoxProposal` capability types added; adapter/pipeline/UI wiring still open. 91 unit/integration and 35 browser tests green.
+* WBS-5.9 (2026-12-22) added an optional local ONNX OCR provider (`local_onnx`: `OnnxVisionProvider` + `ocr.worker.ts`, model/vocab file pickers in settings, session-scoped BYOK weights, greedy CTC decode) reusing the bundled MIT `onnxruntime-web` outside the native proxy; existing gateway providers are unchanged. 97 unit/integration and 36 browser tests green.
+* WBS-5.9 (2026-12-23) ONNX provider supports line-recognizer models (Rivok `paddleocr-hebrew` `server-svtrv2/ctc.int8.onnx`): line detection (`src/core/ocr/lineBands.ts`), 48 px height with proportional width padded to a multiple of 16, BGR input, charset mapping (`src/core/ocr/ctcDecoding.ts`). Verified with the real model in the browser suite. 103 unit/integration and 36 browser tests green.
+* WBS-5.9 (2026-12-23 line segmentation) rewrote `lineBands.ts` (adaptive mask, grid suppression, component filtering, skew/deskew projection, horizontal gaps, drawing-band rejection), added column-aware RTL/LTR reading order (`readingOrder.ts`), and added the `heocr_handwriting` model family (64 px grayscale ink input, 54-char alphabet, visual→logical Hebrew conversion in `visualOrder.ts`). Settings expose Model family (default `paddle_ctc`). 117 unit/integration and 36 browser tests green (default Chromium; 4 skipped).

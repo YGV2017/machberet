@@ -5,7 +5,7 @@ import type { IProviderRegistry } from '../../src/core/vision/IProviderRegistry'
 
 function registryFixture() {
   return {
-    getProfile: vi.fn<IProviderRegistry['getProfile']>((kind) => ({ kind, baseUrl: 'http://localhost:11434' })),
+    getProfile: vi.fn<IProviderRegistry['getProfile']>((kind) => ({ kind, baseUrl: kind === 'local_onnx' ? '' : 'http://localhost:11434' })),
     getSelection: vi.fn(),
     select: vi.fn(),
     hasKey: vi.fn().mockResolvedValue(false),
@@ -13,6 +13,7 @@ function registryFixture() {
     removeKey: vi.fn().mockResolvedValue(undefined),
     listModels: vi.fn<IProviderRegistry['listModels']>(),
     connect: vi.fn(),
+    registerOnnxModel: vi.fn(),
   } satisfies IProviderRegistry;
 }
 
@@ -95,4 +96,65 @@ it('allows selecting and clearing the optional local layout model in the same di
   expect(screen.getByText('pp_doclayout_s.onnx')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Remove model' }));
   expect(onClearLayoutModel).toHaveBeenCalledTimes(1);
+});
+
+it('loads a local ONNX OCR model from a file and selects it without endpoint or key fields', async () => {
+  const registry = registryFixture();
+  registry.listModels.mockResolvedValue([
+    { id: 'heocr.onnx', label: 'heocr.onnx', capabilities: {
+      supportsVision: true, supportsThinking: false, supportsTemperature: false, maxRecommendedImagePx: 1280,
+    } },
+  ]);
+  const select = vi.fn();
+  render(<ProviderSettingsModal registry={registry} onSelect={select} onClose={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'local_onnx' } });
+  expect(screen.queryByLabelText('API key')).toBeNull();
+  expect(screen.queryByLabelText('Endpoint')).toBeNull();
+  const model = new File([Uint8Array.of(4, 5, 6)], 'heocr.onnx');
+  const charset = new File(['א\nב\n'], 'charset_v2f.txt');
+  fireEvent.change(screen.getByLabelText('Choose ONNX model (.onnx)'), { target: { files: [model] } });
+  fireEvent.change(screen.getByLabelText('Choose character list (.txt/.json)'), { target: { files: [charset] } });
+  fireEvent.change(screen.getByLabelText('Input height'), { target: { value: '320' } });
+  expect(screen.getByLabelText('Read page line by line')).toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Load model' }));
+  await screen.findByText('ONNX model "heocr.onnx" loaded.');
+  expect(registry.registerOnnxModel).toHaveBeenCalledWith('heocr.onnx', new Uint8Array([4, 5, 6]), expect.objectContaining({
+    id: 'heocr.onnx', inputSize: 320, lineMode: true, modelFamily: 'paddle_ctc',
+    mean: [0.5, 0.5, 0.5], std: [0.5, 0.5, 0.5],
+    maxRecommendedImagePx: 3200, vocab: ['א', 'ב'],
+  }));
+  expect(registry.hasKey).toHaveBeenCalledWith(expect.objectContaining({ kind: 'local_onnx', baseUrl: 'heocr.onnx' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+  await screen.findByText('Connected · 1 models found.');
+  expect(registry.listModels).toHaveBeenCalledWith(expect.objectContaining({
+    kind: 'local_onnx', baseUrl: 'heocr.onnx',
+  }), expect.any(AbortSignal));
+  fireEvent.click(screen.getByRole('button', { name: 'Use model' }));
+  expect(select).toHaveBeenCalledWith({
+    profile: { kind: 'local_onnx', baseUrl: 'heocr.onnx' },
+    config: { providerId: 'local_onnx', modelId: 'heocr.onnx', spreadDirection: 'auto' },
+  });
+});
+
+it('loads a HeOCR handwriting model with its grayscale height default', async () => {
+  const registry = registryFixture();
+  registry.listModels.mockResolvedValue([
+    { id: 'heocr-hand-v1.4.onnx', label: 'heocr-hand-v1.4.onnx', capabilities: {
+      supportsVision: true, supportsThinking: false, supportsTemperature: false, maxRecommendedImagePx: 3200,
+    } },
+  ]);
+  render(<ProviderSettingsModal registry={registry} onSelect={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'local_onnx' } });
+  fireEvent.change(screen.getByLabelText('Model family'), { target: { value: 'heocr_handwriting' } });
+  expect(screen.getByLabelText('Input height')).toHaveValue(64);
+  const model = new File([Uint8Array.of(7, 8)], 'heocr-hand-v1.4.onnx');
+  const alphabet = new File([JSON.stringify(['א', 'ב'])], 'heocr_lines_handwriting.alphabet.json');
+  fireEvent.change(screen.getByLabelText('Choose ONNX model (.onnx)'), { target: { files: [model] } });
+  fireEvent.change(screen.getByLabelText('Choose character list (.txt/.json)'), { target: { files: [alphabet] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Load model' }));
+  await screen.findByText('ONNX model "heocr-hand-v1.4.onnx" loaded.');
+  expect(registry.registerOnnxModel).toHaveBeenCalledWith('heocr-hand-v1.4.onnx', new Uint8Array([7, 8]), expect.objectContaining({
+    id: 'heocr-hand-v1.4.onnx', inputSize: 64, lineMode: true, modelFamily: 'heocr_handwriting',
+    vocab: ['א', 'ב'],
+  }));
 });

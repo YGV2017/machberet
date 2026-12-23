@@ -64,7 +64,7 @@ export interface PageItem {
   readonly drawingBoxes: readonly DrawingBox[];
 }
 
-export type ProviderKind = 'local_ollama' | 'local_llamacpp' | 'openrouter' | 'openai_compat';
+export type ProviderKind = 'local_ollama' | 'local_llamacpp' | 'openrouter' | 'openai_compat' | 'local_onnx';
 export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high';
 export type SpreadDirection = 'auto' | 'rtl_spread' | 'ltr_spread';
 export type BoxDetectionMode = 'opencv' | 'vlm' | 'layout';
@@ -106,6 +106,19 @@ export interface VisionRequestOptions {
 export interface ProviderConfig extends Omit<VisionRequestOptions, 'isTwoPageSpread' | 'drawingRefs' | 'previousPageTailMarkdown'> {
   readonly providerId: string;
   readonly boxDetectionMode?: BoxDetectionMode;
+}
+
+export type OnnxModelFamily = 'paddle_ctc' | 'heocr_handwriting';
+
+export interface OnnxModelConfig {
+  readonly id: string;
+  readonly inputSize: number;
+  readonly lineMode?: boolean;
+  readonly modelFamily?: OnnxModelFamily;
+  readonly mean: readonly number[];
+  readonly std: readonly number[];
+  readonly vocab?: readonly string[];
+  readonly maxRecommendedImagePx: number;
 }
 
 export interface VisionUsage {

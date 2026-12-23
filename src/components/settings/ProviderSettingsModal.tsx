@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ProviderKind, SpreadDirection, ThinkingLevel, VisionModel } from '../../core/types';
+import { parseCharset } from '../../core/ocr/ctcDecoding';
+import type { OnnxModelConfig, OnnxModelFamily, ProviderKind, SpreadDirection, ThinkingLevel, VisionModel } from '../../core/types';
 import {
   providerErrorMessage, providerNames, type IProviderRegistry, type ProviderSelection,
 } from '../../core/vision/IProviderRegistry';
@@ -29,6 +30,11 @@ export function ProviderSettingsModal({
   const [spreadDirection, setSpreadDirection] = useState<SpreadDirection>(selection?.config.spreadDirection ?? 'auto');
   const [thinking, setThinking] = useState<ThinkingLevel | ''>(selection?.config.thinkingLevel ?? '');
   const [temperature, setTemperature] = useState(selection?.config.temperature?.toString() ?? '');
+  const [onnxModelFile, setOnnxModelFile] = useState<File | null>(null);
+  const [onnxVocabFile, setOnnxVocabFile] = useState<File | null>(null);
+  const [onnxInputSize, setOnnxInputSize] = useState('48');
+  const [onnxLineMode, setOnnxLineMode] = useState(true);
+  const [onnxFamily, setOnnxFamily] = useState<OnnxModelFamily>('paddle_ctc');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
@@ -69,6 +75,11 @@ export function ProviderSettingsModal({
     setNotice(undefined);
     setError(undefined);
     if (keyInput.current) keyInput.current.value = '';
+    setOnnxModelFile(null);
+    setOnnxVocabFile(null);
+    setOnnxInputSize('48');
+    setOnnxLineMode(true);
+    setOnnxFamily('paddle_ctc');
   }
 
   async function perform(action: 'test' | 'save' | 'remove') {
@@ -109,6 +120,43 @@ export function ProviderSettingsModal({
     }
   }
 
+  async function registerOnnxFiles() {
+    if (!registry || !profile || profile.kind !== 'local_onnx' || typeof registry.registerOnnxModel !== 'function') return;
+    if (!onnxModelFile) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const modelBytes = new Uint8Array(await onnxModelFile.arrayBuffer());
+      const inputSize = Number.parseInt(onnxInputSize, 10);
+      if (!Number.isSafeInteger(inputSize) || inputSize < 1 || inputSize > 4096) {
+        throw new Error('Input height must be an integer between 1 and 4096.');
+      }
+      let vocab: string[] | undefined;
+      if (onnxVocabFile) {
+        const characters = parseCharset(new TextDecoder().decode(new Uint8Array(await onnxVocabFile.arrayBuffer())));
+        if (characters.length === 0) throw new Error('The character list file is empty.');
+        vocab = [...characters];
+      }
+      const config: OnnxModelConfig = {
+        id: onnxModelFile.name,
+        inputSize,
+        lineMode: onnxLineMode,
+        modelFamily: onnxFamily,
+        mean: [0.5, 0.5, 0.5],
+        std: [0.5, 0.5, 0.5],
+        maxRecommendedImagePx: 3200,
+        ...(vocab && { vocab }),
+      };
+      registry.registerOnnxModel(config.id, modelBytes, config);
+      setProfile({ kind: profile.kind, baseUrl: config.id });
+      setNotice(`ONNX model "${config.id}" loaded.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load the ONNX model.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <dialog ref={dialog} aria-labelledby="provider-settings-title" onCancel={(event) => {
       event.preventDefault();
@@ -144,22 +192,71 @@ export function ProviderSettingsModal({
               {Object.entries(providerNames).map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}
             </select>
           </label>
-          <label className="block space-y-1 font-medium">Endpoint
-            <input className={field} value={profile.baseUrl} type="url" required spellCheck={false} onChange={(event) => {
+          <label className="block space-y-1 font-medium">{profile.kind === 'local_onnx' ? 'Model name' : 'Endpoint'}
+            <input className={field} value={profile.baseUrl} type={profile.kind === 'local_onnx' ? 'text' : 'url'} required spellCheck={false} onChange={(event) => {
               setProfile({ kind: profile.kind, baseUrl: event.target.value });
               setManualVision(false);
               resetConnection();
             }} />
           </label>
-          <label className="block space-y-1 font-medium">API key
-            <input ref={keyInput} className={field} type="password" autoComplete="new-password"
-              placeholder={hasKey ? 'Key saved' : 'Enter a key if required'} />
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={button} onClick={() => { void perform('save'); }}>Save key</button>
-            {hasKey && <button type="button" className={button} onClick={() => { void perform('remove'); }}>Remove key</button>}
-            <button type="button" className={button} onClick={() => { void perform('test'); }}>Test connection</button>
-          </div>
+          {profile.kind !== 'local_onnx' && (
+            <>
+              <label className="block space-y-1 font-medium">API key
+                <input ref={keyInput} className={field} type="password" autoComplete="new-password"
+                  placeholder={hasKey ? 'Key saved' : 'Enter a key if required'} />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={button} onClick={() => { void perform('save'); }}>Save key</button>
+                {hasKey && <button type="button" className={button} onClick={() => { void perform('remove'); }}>Remove key</button>}
+                <button type="button" className={button} onClick={() => { void perform('test'); }}>Test connection</button>
+              </div>
+            </>
+          )}
+          {profile && profile.kind === 'local_onnx' && (
+            <div className="flex flex-wrap gap-2">
+              <label className={`${button} flex items-center focus-within:outline-2 ${busy ? 'opacity-50' : 'cursor-pointer'}`}>
+                {onnxModelFile ? 'Change ONNX model' : 'Choose ONNX model (.onnx)'}
+                <input type="file" className="sr-only" accept=".onnx" disabled={busy} onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  if (!file) return;
+                  setOnnxModelFile(file);
+                  event.currentTarget.value = '';
+                }} />
+              </label>
+              <label className={`${button} flex items-center focus-within:outline-2 ${busy ? 'opacity-50' : 'cursor-pointer'}`}>
+                {onnxVocabFile ? 'Change character list' : 'Choose character list (.txt/.json)'}
+                <input type="file" className="sr-only" accept=".txt,.json" disabled={busy} onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  if (!file) return;
+                  setOnnxVocabFile(file);
+                  event.currentTarget.value = '';
+                }} />
+              </label>
+              <label className="block space-y-1 font-medium">Model family
+                <select className={field} value={onnxFamily} disabled={busy} onChange={(event) => {
+                  const family = event.target.value as OnnxModelFamily;
+                  setOnnxFamily(family);
+                  setOnnxInputSize(family === 'heocr_handwriting' ? '64' : '48');
+                }}>
+                  <option value="paddle_ctc">PaddleOCR / Rivok CTC</option>
+                  <option value="heocr_handwriting">HeOCR handwriting</option>
+                </select>
+              </label>
+              <label className="block space-y-1 font-medium">Input height
+                <input className={field} type="number" min="1" max="4096" value={onnxInputSize} disabled={busy}
+                  onChange={(event) => setOnnxInputSize(event.target.value)} />
+              </label>
+              <label className="flex min-h-11 items-center gap-2 font-medium">
+                <input type="checkbox" checked={onnxLineMode} disabled={busy}
+                  onChange={(event) => setOnnxLineMode(event.target.checked)} />
+                Read page line by line
+              </label>
+              <button type="button" className={button} disabled={busy || !onnxModelFile} onClick={() => { void registerOnnxFiles(); }}>
+                Load model
+              </button>
+              <button type="button" className={button} onClick={() => { void perform('test'); }}>Test connection</button>
+            </div>
+          )}
           {profile.kind === 'openrouter' && !hasKey && <p className="text-slate-600">Save an OpenRouter key to use a model for transcription.</p>}
           {models.length > 0 && (
             <>

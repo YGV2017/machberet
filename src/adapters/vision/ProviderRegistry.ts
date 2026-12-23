@@ -5,7 +5,9 @@ import { OllamaProvider } from './OllamaProvider';
 import { LlamaCppProvider } from './LlamaCppProvider';
 import { OpenRouterProvider } from './OpenRouterProvider';
 import { OpenAICompatProvider } from './OpenAICompatProvider';
+import { OnnxVisionProvider } from './OnnxVisionProvider';
 import { record } from './visionProviderData';
+import type { OnnxModelConfig } from '../../core/types';
 
 const storageKey = 'machberet.provider-settings.v1';
 const urls: Record<ProviderKind, string> = {
@@ -13,9 +15,12 @@ const urls: Record<ProviderKind, string> = {
   local_llamacpp: 'http://localhost:8080',
   openrouter: 'https://openrouter.ai/api/v1',
   openai_compat: 'https://api.openai.com/v1',
+  local_onnx: '',
 };
 
-function normalizedUrl(input: string): string {
+function normalizedUrl(input: string, kind?: ProviderKind): string {
+  if (kind === 'local_onnx') return input.trim();
+  if (input.trim() === '') return '';
   const url = URL.parse(input.trim());
   if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
       url.href.includes('?') || url.href.includes('#') || url.href.length > 512) throw 'InvalidEndpoint';
@@ -32,7 +37,7 @@ function readSelection(value: unknown, kind: ProviderKind): ProviderSelection | 
     const { modelId, temperature, thinkingLevel, spreadDirection } = config;
     return {
       profile: {
-        kind, baseUrl: normalizedUrl(baseUrl),
+        kind, baseUrl: normalizedUrl(baseUrl, kind),
         ...(kind === 'openai_compat' && entry?.manualVisionModel === modelId && { manualVisionModel: modelId }),
       },
       config: {
@@ -50,6 +55,7 @@ function readSelection(value: unknown, kind: ProviderKind): ProviderSelection | 
 export class ProviderRegistry implements IProviderRegistry {
   private profiles = new Map<ProviderKind, ProviderSelection>();
   private selected?: ProviderKind;
+  private onnxModels = new Map<string, { bytes: Uint8Array; config: OnnxModelConfig }>();
 
   constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem'>, private readonly command = invoke) {
     try {
@@ -93,19 +99,26 @@ export class ProviderRegistry implements IProviderRegistry {
   }
 
   private endpoint(profile: ProviderProfile) {
-    return { providerId: profile.kind, baseUrl: normalizedUrl(profile.baseUrl) };
+    return { providerId: profile.kind, baseUrl: normalizedUrl(profile.baseUrl, profile.kind) };
   }
 
   hasKey(profile: ProviderProfile) {
+    if (profile.kind === 'local_onnx') return Promise.resolve(false);
     return this.command<boolean>('provider_has_key', { endpoint: this.endpoint(profile) });
   }
 
   saveKey(profile: ProviderProfile, key: string) {
+    if (profile.kind === 'local_onnx') return Promise.resolve();
     return this.command<void>('store_provider_key', { endpoint: this.endpoint(profile), key });
   }
 
   removeKey(profile: ProviderProfile) {
+    if (profile.kind === 'local_onnx') return Promise.resolve();
     return this.command<void>('remove_provider_key', { endpoint: this.endpoint(profile) });
+  }
+
+  registerOnnxModel(id: string, bytes: Uint8Array, config: OnnxModelConfig) {
+    this.onnxModels.set(id, { bytes: bytes.slice(), config });
   }
 
   async connect(profile: ProviderProfile) {
@@ -120,6 +133,13 @@ export class ProviderRegistry implements IProviderRegistry {
         ...settings,
         ...(profile.manualVisionModel && { modelCapabilities: new Map([[profile.manualVisionModel, { supportsVision: true }]]) }),
       });
+      case 'local_onnx': {
+        const entry = this.onnxModels.get(baseUrl);
+        return new OnnxVisionProvider({
+          ...settings,
+          ...(entry && { modelBytes: entry.bytes, config: entry.config }),
+        });
+      }
     }
   }
 
