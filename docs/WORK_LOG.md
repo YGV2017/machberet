@@ -466,3 +466,9 @@
   * Production OCR receives the masked corrected page, so raw-photo border artifacts are not expected there; rectified-page regression should be checked if a fixture is added.
   * HeOCR visual→logical conversion is approximate (common Hebrew/Latin/digit runs); real-weight accuracy and optional priors/beam search remain for WBS-5.5.
 * **Resume From:** `WBS-5.9` — evaluate `heocr_handwriting` with real HeOCR weights + alphabet, then continue batch preview-first flow and local OCR mode comparison.
+
+## 2026-12-24 — Windows x64 rebuild
+
+- Rebuilt commit `141fb7f` using `npm.cmd ci --offline --cache tmp/npm-cache --no-audit --no-fund` and `npm.cmd run tauri -- build --debug --bundles nsis -- --locked`. Used the workspace Rust toolchain and cached dependencies. TypeScript, Vite, Cargo, and NSIS completed. Vite reported its chunk-size advisory.
+- Outputs are `src-tauri/target/debug/machberet.exe` and `src-tauri/target/debug/bundle/nsis/Machberet_0.1.0_x64-setup.exe`. Started the executable with a temporary WebView2 profile and verified the Machberet window title. Installer execution and feature flows were outside this startup check.
+- Files updated were `docs/PROGRESS_LOG.md` and `docs/WORK_LOG.md`. Resume from `WBS-5.9`.
