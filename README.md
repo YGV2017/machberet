@@ -33,3 +33,8 @@ Machberet can suggest editable drawing boxes locally using a user-selected PP-Do
 ## License
 
 Machberet is licensed under [Apache-2.0](LICENSE). The [dependency license record](docs/DEPENDENCY_LICENSES.md) documents the project's approved exceptions.
+
+## Development status (paused 2026-12-24)
+
+Completed through Phase 4 (WBS 0.x–4.x) and most of Phase 5 (WBS-5.1, 5.2). In progress: WBS-5.9 (preview-first batch flow, local ONNX OCR, handwriting family). Not started: WBS-5.3 (Android), WBS-5.4 (iOS), WBS-5.5 (OCR engine comparison), WBS-5.6 (PDF text layer), WBS-5.7 (curled pages), WBS-5.8 (specialized OCR/layout). Full task list: [docs/WBS.md](docs/WBS.md), progress: [docs/PROGRESS_LOG.md](docs/PROGRESS_LOG.md).
+
